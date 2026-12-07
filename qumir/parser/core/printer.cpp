@@ -1261,8 +1261,8 @@ void TPrinter::PrintExpr(const TExprPtr& expr, bool allowTypeWrap, int level) {
         return;
     }
 
-    NImpl::TPrintExpr visitor(Out, *this, TPrintFrame{allowTypeWrap, level});
-    visitor.Print(*expr);
+    NImpl::TPrintExpr printer(Out, *this, TPrintFrame{allowTypeWrap, level});
+    printer.Print(*expr);
 }
 
 void PrintAst(std::ostream& out, const TExprPtr& expr, const TPrintOptions& options) {
