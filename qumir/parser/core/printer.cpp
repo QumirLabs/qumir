@@ -700,18 +700,155 @@ std::string_view CleanupExitKindName(ECleanupExitKind kind) {
 
 } // anonymous namespace
 
-struct TPrintExpr : public IVisitor {
+struct TPrintExpr {
     TPrintExpr(std::ostream* out, TPrinter& printer, TPrintFrame frame)
         : Out(out)
         , Printer(printer)
         , Frame(frame)
     {}
 
-    void Visit(TIdentExpr& node) override {
+    void Print(TExpr& node) {
+        switch (node.Kind) {
+            case TIdentExpr::NodeId:
+                Print(static_cast<TIdentExpr&>(node));
+                return;
+            case TAssignExpr::NodeId:
+                Print(static_cast<TAssignExpr&>(node));
+                return;
+            case TArrayAssignExpr::NodeId:
+                Print(static_cast<TArrayAssignExpr&>(node));
+                return;
+            case TNumberExpr::NodeId:
+                Print(static_cast<TNumberExpr&>(node));
+                return;
+            case TStringLiteralExpr::NodeId:
+                Print(static_cast<TStringLiteralExpr&>(node));
+                return;
+            case TUnaryExpr::NodeId:
+                Print(static_cast<TUnaryExpr&>(node));
+                return;
+            case TBinaryExpr::NodeId:
+                Print(static_cast<TBinaryExpr&>(node));
+                return;
+            case TBlockExpr::NodeId:
+                Print(static_cast<TBlockExpr&>(node));
+                return;
+            case TTypeDeclStmt::NodeId:
+                Print(static_cast<TTypeDeclStmt&>(node));
+                return;
+            case TIfExpr::NodeId:
+                Print(static_cast<TIfExpr&>(node));
+                return;
+            case TWhileStmtExpr::NodeId:
+                Print(static_cast<TWhileStmtExpr&>(node));
+                return;
+            case TRepeatStmtExpr::NodeId:
+                Print(static_cast<TRepeatStmtExpr&>(node));
+                return;
+            case TForStmtExpr::NodeId:
+                Print(static_cast<TForStmtExpr&>(node));
+                return;
+            case TTimesStmtExpr::NodeId:
+                Print(static_cast<TTimesStmtExpr&>(node));
+                return;
+            case TReturnExpr::NodeId:
+                Print(static_cast<TReturnExpr&>(node));
+                return;
+            case TVarStmt::NodeId:
+                Print(static_cast<TVarStmt&>(node));
+                return;
+            case TVarsBlockExpr::NodeId:
+                Print(static_cast<TVarsBlockExpr&>(node));
+                return;
+            case TFunDecl::NodeId:
+                Print(static_cast<TFunDecl&>(node));
+                return;
+            case TCallExpr::NodeId:
+                Print(static_cast<TCallExpr&>(node));
+                return;
+            case TAwaitExpr::NodeId:
+                Print(static_cast<TAwaitExpr&>(node));
+                return;
+            case TInputExpr::NodeId:
+                Print(static_cast<TInputExpr&>(node));
+                return;
+            case TOutputExpr::NodeId:
+                Print(static_cast<TOutputExpr&>(node));
+                return;
+            case TCastExpr::NodeId:
+                Print(static_cast<TCastExpr&>(node));
+                return;
+            case TBitcastExpr::NodeId:
+                Print(static_cast<TBitcastExpr&>(node));
+                return;
+            case TIndexExpr::NodeId:
+                Print(static_cast<TIndexExpr&>(node));
+                return;
+            case TMultiIndexExpr::NodeId:
+                Print(static_cast<TMultiIndexExpr&>(node));
+                return;
+            case TSliceExpr::NodeId:
+                Print(static_cast<TSliceExpr&>(node));
+                return;
+            case TUseExpr::NodeId:
+                Print(static_cast<TUseExpr&>(node));
+                return;
+            case TAssertStmt::NodeId:
+                Print(static_cast<TAssertStmt&>(node));
+                return;
+            case TFieldAccessExpr::NodeId:
+                Print(static_cast<TFieldAccessExpr&>(node));
+                return;
+            case TStructConstructExpr::NodeId:
+                Print(static_cast<TStructConstructExpr&>(node));
+                return;
+            case TFieldAssignExpr::NodeId:
+                Print(static_cast<TFieldAssignExpr&>(node));
+                return;
+            case TRetainExpr::NodeId:
+                Print(static_cast<TRetainExpr&>(node));
+                return;
+            case TOwnLiteralExpr::NodeId:
+                Print(static_cast<TOwnLiteralExpr&>(node));
+                return;
+            case TMoveExpr::NodeId:
+                Print(static_cast<TMoveExpr&>(node));
+                return;
+            case TBorrowExpr::NodeId:
+                Print(static_cast<TBorrowExpr&>(node));
+                return;
+            case TDestroyExpr::NodeId:
+                Print(static_cast<TDestroyExpr&>(node));
+                return;
+            case TReplaceExpr::NodeId:
+                Print(static_cast<TReplaceExpr&>(node));
+                return;
+            case TCleanupExitExpr::NodeId:
+                Print(static_cast<TCleanupExitExpr&>(node));
+                return;
+            case TGlobalCleanupExpr::NodeId:
+                Print(static_cast<TGlobalCleanupExpr&>(node));
+                return;
+            case TVectorExpr::NodeId:
+                Print(static_cast<TVectorExpr&>(node));
+                return;
+            case TBreakStmt::NodeId:
+                Print(static_cast<TBreakStmt&>(node));
+                return;
+            case TContinueStmt::NodeId:
+                Print(static_cast<TContinueStmt&>(node));
+                return;
+            default:
+                PrintOtherwise(node);
+                return;
+        }
+    }
+
+    void Print(TIdentExpr& node) {
         Printer.PrintIdentifier(node.Name);
     }
 
-    void Visit(TAssignExpr& node) override {
+    void Print(TAssignExpr& node) {
         *Out << "(= ";
         Printer.PrintIdentifier(node.Name);
         Printer.Separator(Frame.Level + 1);
@@ -719,25 +856,25 @@ struct TPrintExpr : public IVisitor {
         *Out << ')';
     }
 
-    void Visit(TArrayAssignExpr& node) override {
+    void Print(TArrayAssignExpr& node) {
         Printer.PrintArrayAssign(node, Frame.Level);
     }
 
-    void Visit(TNumberExpr& node) override {
+    void Print(TNumberExpr& node) {
         Printer.PrintNumber(node);
     }
 
-    void Visit(TStringLiteralExpr& node) override {
+    void Print(TStringLiteralExpr& node) {
         Printer.PrintString(node.Value, '"');
     }
 
-    void Visit(TUnaryExpr& node) override {
+    void Print(TUnaryExpr& node) {
         *Out << '(' << node.Operator.ToString() << ' ';
         Printer.PrintExpr(node.Operand, true, Frame.Level + 1);
         *Out << ')';
     }
 
-    void Visit(TBinaryExpr& node) override {
+    void Print(TBinaryExpr& node) {
         *Out << '(' << node.Operator.ToString() << ' ';
         Printer.PrintExpr(node.Left(), true, Frame.Level + 1);
         Printer.Separator(Frame.Level + 1);
@@ -745,7 +882,7 @@ struct TPrintExpr : public IVisitor {
         *Out << ')';
     }
 
-    void Visit(TBlockExpr& node) override {
+    void Print(TBlockExpr& node) {
         auto hasResolvedUse = [&]() {
             for (const auto& stmt : node.Stmts) {
                 if (auto use = TMaybeNode<TUseExpr>(stmt); use && use.Cast()->Resolved) {
@@ -856,7 +993,7 @@ struct TPrintExpr : public IVisitor {
         }
     }
 
-    void Visit(TTypeDeclStmt& node) override {
+    void Print(TTypeDeclStmt& node) {
         auto named = TMaybeType<TNamedType>(node.Type);
         *Out << "(type ";
         Printer.PrintIdentifier(named.Cast()->Name);
@@ -868,36 +1005,36 @@ struct TPrintExpr : public IVisitor {
         Printer.PopShortNamedTypes(shortNames);
     }
 
-    void Visit(TIfExpr& node) override {
+    void Print(TIfExpr& node) {
         Printer.PrintIfLike("if", node.Cond(), node.Then(), node.Else(), Frame.Level);
     }
 
 
-    void Visit(TWhileStmtExpr& node) override {
+    void Print(TWhileStmtExpr& node) {
         Printer.PrintWhile(node, Frame.Level);
     }
 
-    void Visit(TRepeatStmtExpr& node) override {
+    void Print(TRepeatStmtExpr& node) {
         Printer.PrintRepeat(node, Frame.Level);
     }
 
-    void Visit(TForStmtExpr& node) override {
+    void Print(TForStmtExpr& node) {
         Printer.PrintFor(node, Frame.Level);
     }
 
-    void Visit(TTimesStmtExpr& node) override {
+    void Print(TTimesStmtExpr& node) {
         Printer.PrintTimes(node, Frame.Level);
     }
 
-    void Visit(TBreakStmt& /*node*/) override {
+    void Print(TBreakStmt& /*node*/) {
         *Out << "break";
     }
 
-    void Visit(TContinueStmt& /*node*/) override {
+    void Print(TContinueStmt& /*node*/) {
         *Out << "continue";
     }
 
-    void Visit(TReturnExpr& node) override {
+    void Print(TReturnExpr& node) {
         if (!node.Value) {
             *Out << "(return)";
             return;
@@ -908,38 +1045,38 @@ struct TPrintExpr : public IVisitor {
         *Out << ')';
     }
 
-    void Visit(TVarStmt& node) override {
+    void Print(TVarStmt& node) {
         Printer.PrintVar(node, Frame.Level);
     }
 
-    void Visit(TVarsBlockExpr& node) override {
+    void Print(TVarsBlockExpr& node) {
         Printer.PrintExprList("vars", node.Vars, Frame.Level);
     }
 
-    void Visit(TFunDecl& node) override {
+    void Print(TFunDecl& node) {
         Printer.PrintFun(node, Frame.Level);
     }
 
-    void Visit(TCallExpr& node) override {
+    void Print(TCallExpr& node) {
         Printer.PrintCall(node, Frame.Level);
     }
 
-    void Visit(TAwaitExpr& node) override {
+    void Print(TAwaitExpr& node) {
         *Out << "(await";
         Printer.Separator(Frame.Level + 1);
         Printer.PrintExpr(node.Operand, true, Frame.Level + 1);
         *Out << ')';
     }
 
-    void Visit(TInputExpr& node) override {
+    void Print(TInputExpr& node) {
         Printer.PrintExprList("input", node.Args, Frame.Level);
     }
 
-    void Visit(TOutputExpr& node) override {
+    void Print(TOutputExpr& node) {
         Printer.PrintOutput(node, Frame.Level);
     }
 
-    void Visit(TCastExpr& node) override {
+    void Print(TCastExpr& node) {
         *Out << "(cast";
         Printer.Separator(Frame.Level + 1);
         Printer.PrintExpr(node.Operand, true, Frame.Level + 1);
@@ -948,7 +1085,7 @@ struct TPrintExpr : public IVisitor {
         *Out << ')';
     }
 
-    void Visit(TBitcastExpr& node) override {
+    void Print(TBitcastExpr& node) {
         *Out << "(bitcast";
         Printer.Separator(Frame.Level + 1);
         Printer.PrintExpr(node.Operand, true, Frame.Level + 1);
@@ -957,7 +1094,7 @@ struct TPrintExpr : public IVisitor {
         *Out << ')';
     }
 
-    void Visit(TIndexExpr& node) override {
+    void Print(TIndexExpr& node) {
         *Out << "(index";
         Printer.Separator(Frame.Level + 1);
         Printer.PrintExpr(node.Collection(), true, Frame.Level + 1);
@@ -966,28 +1103,28 @@ struct TPrintExpr : public IVisitor {
         *Out << ')';
     }
 
-    void Visit(TMultiIndexExpr& node) override {
+    void Print(TMultiIndexExpr& node) {
         Printer.PrintMultiIndex(node, Frame.Level);
     }
 
-    void Visit(TSliceExpr& node) override {
+    void Print(TSliceExpr& node) {
         Printer.PrintSlice(node, Frame.Level);
     }
 
-    void Visit(TUseExpr& node) override {
+    void Print(TUseExpr& node) {
         *Out << "(use ";
         Printer.PrintString(node.ModuleName, '"');
         *Out << ')';
     }
 
-    void Visit(TAssertStmt& node) override {
+    void Print(TAssertStmt& node) {
         *Out << "(assert";
         Printer.Separator(Frame.Level + 1);
         Printer.PrintExpr(node.Expr, true, Frame.Level + 1);
         *Out << ')';
     }
 
-    void Visit(TFieldAccessExpr& node) override {
+    void Print(TFieldAccessExpr& node) {
         *Out << "(field";
         Printer.Separator(Frame.Level + 1);
         Printer.PrintExpr(node.Object, true, Frame.Level + 1);
@@ -996,11 +1133,11 @@ struct TPrintExpr : public IVisitor {
         *Out << ')';
     }
 
-    void Visit(TStructConstructExpr& node) override {
+    void Print(TStructConstructExpr& node) {
         Printer.PrintStructConstruct(node, Frame.Level);
     }
 
-    void Visit(TFieldAssignExpr& node) override {
+    void Print(TFieldAssignExpr& node) {
         *Out << "(field_assign";
         Printer.Separator(Frame.Level + 1);
         Printer.PrintExpr(node.Object(), true, Frame.Level + 1);
@@ -1011,23 +1148,23 @@ struct TPrintExpr : public IVisitor {
         *Out << ')';
     }
 
-    void Visit(TRetainExpr& node) override {
+    void Print(TRetainExpr& node) {
         PrintLifetimeUnary("retain", node.Value);
     }
 
-    void Visit(TOwnLiteralExpr& node) override {
+    void Print(TOwnLiteralExpr& node) {
         PrintLifetimeUnary("own-literal", node.Value);
     }
 
-    void Visit(TMoveExpr& node) override {
+    void Print(TMoveExpr& node) {
         PrintLifetimeUnary("move", node.Value);
     }
 
-    void Visit(TBorrowExpr& node) override {
+    void Print(TBorrowExpr& node) {
         PrintLifetimeUnary("borrow", node.Value);
     }
 
-    void Visit(TDestroyExpr& node) override {
+    void Print(TDestroyExpr& node) {
         *Out << "(destroy";
         Printer.Separator(Frame.Level + 1);
         Printer.PrintExpr(node.Value(), true, Frame.Level + 1);
@@ -1038,7 +1175,7 @@ struct TPrintExpr : public IVisitor {
         *Out << ')';
     }
 
-    void Visit(TReplaceExpr& node) override {
+    void Print(TReplaceExpr& node) {
         *Out << "(replace";
         Printer.Separator(Frame.Level + 1);
         Printer.PrintExpr(node.Target(), true, Frame.Level + 1);
@@ -1047,7 +1184,7 @@ struct TPrintExpr : public IVisitor {
         *Out << ')';
     }
 
-    void Visit(TCleanupExitExpr& node) override {
+    void Print(TCleanupExitExpr& node) {
         *Out << "(cleanup-exit";
         Printer.Separator(Frame.Level + 1);
         *Out << '(' << CleanupExitKindName(node.ExitKind);
@@ -1060,17 +1197,17 @@ struct TPrintExpr : public IVisitor {
         *Out << ')';
     }
 
-    void Visit(TGlobalCleanupExpr& node) override {
+    void Print(TGlobalCleanupExpr& node) {
         *Out << "(cleanup-global";
         PrintCleanups(node.Cleanups);
         *Out << ')';
     }
 
-    void Visit(TVectorExpr& node) override {
+    void Print(TVectorExpr& node) {
         Printer.PrintExprList("vec", node.Elements, Frame.Level);
     }
 
-    void VisitOtherwise(TExpr& node) override {
+    void PrintOtherwise(TExpr& node) {
         auto it = Printer.Options.NodePrinters.find(node.Kind);
         if (it != Printer.Options.NodePrinters.end()) {
             it->second(node, Printer, Frame);
@@ -1125,7 +1262,7 @@ void TPrinter::PrintExpr(const TExprPtr& expr, bool allowTypeWrap, int level) {
     }
 
     NImpl::TPrintExpr visitor(Out, *this, TPrintFrame{allowTypeWrap, level});
-    expr->Accept(visitor);
+    visitor.Print(*expr);
 }
 
 void PrintAst(std::ostream& out, const TExprPtr& expr, const TPrintOptions& options) {

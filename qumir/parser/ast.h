@@ -65,8 +65,6 @@ struct TMaybeNode {
     operator bool() const { return Node != nullptr; }
 };
 
-struct IVisitor;
-
 struct TExpr : TRefCounted<TExpr> {
     TLocation Location;
     TTypePtr Type = nullptr;
@@ -95,8 +93,6 @@ struct TExpr : TRefCounted<TExpr> {
     virtual const std::string ToString() const {
         return Kind.ToString();
     }
-
-    virtual void Accept(class IVisitor& visitor) = 0;
 };
 
 template<typename T>
@@ -118,8 +114,6 @@ struct TIdentExpr : TExpr {
     const std::string ToString() const override {
         return "$" + Name;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TAssignExpr : TExpr {
@@ -144,8 +138,6 @@ struct TAssignExpr : TExpr {
     const std::string ToString() const override {
         return std::string("$") + Name + " =";
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TArrayAssignExpr : TExpr {
@@ -180,8 +172,6 @@ struct TArrayAssignExpr : TExpr {
     const std::string ToString() const override {
         return std::string("$") + Name + "[...] =";
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TNumberExpr : TExpr {
@@ -215,8 +205,6 @@ struct TNumberExpr : TExpr {
     const std::string ToString() const override {
         return IsFloat() ? std::to_string(FloatValue) : std::to_string(IntValue);
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TVectorExpr : TExpr {
@@ -238,8 +226,6 @@ struct TVectorExpr : TExpr {
         const std::string ToString() const override {
         return "vec";
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 // c-style const char* string literal
@@ -272,8 +258,6 @@ struct TStringLiteralExpr : TExpr {
         }
         return "\"" + escaped + "\"";
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TUnaryExpr : TExpr {
@@ -298,8 +282,6 @@ struct TUnaryExpr : TExpr {
     const std::string ToString() const override {
         return Operator.ToString();
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TBinaryExpr : TExpr {
@@ -327,8 +309,6 @@ struct TBinaryExpr : TExpr {
     const std::string ToString() const override {
         return Operator.ToString();
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TBlockExpr : TExpr {
@@ -349,8 +329,6 @@ struct TBlockExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return Stmts;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TIfExpr : TExpr {
@@ -374,8 +352,6 @@ struct TIfExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return std::span(Branches).first(Branches[2] ? 3 : 2);
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TWhileStmtExpr : TExpr {
@@ -398,8 +374,6 @@ struct TWhileStmtExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return Bodies;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TRepeatStmtExpr : TExpr {
@@ -422,8 +396,6 @@ struct TRepeatStmtExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return Bodies;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TForStmtExpr : TExpr {
@@ -451,8 +423,6 @@ struct TForStmtExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return Bodies;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TTimesStmtExpr : TExpr {
@@ -475,8 +445,6 @@ struct TTimesStmtExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return Bodies;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TBreakStmt : TExpr {
@@ -485,8 +453,6 @@ struct TBreakStmt : TExpr {
     explicit TBreakStmt(TLocation loc)
         : TExpr(std::move(loc), NodeId)
     { }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TContinueStmt : TExpr {
@@ -495,8 +461,6 @@ struct TContinueStmt : TExpr {
     explicit TContinueStmt(TLocation loc)
         : TExpr(std::move(loc), NodeId)
     { }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TReturnExpr : TExpr {
@@ -516,8 +480,6 @@ struct TReturnExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return { &Value, Value ? 1u : 0u };
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TVarStmt : TExpr {
@@ -568,8 +530,6 @@ struct TVarStmt : TExpr {
     const std::string ToString() const override {
         return NodeId.ToString() + " $" + Name;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TVarsBlockExpr : TExpr {
@@ -590,8 +550,6 @@ struct TVarsBlockExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return Vars;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 using TParam = TExprPtrOf<TVarStmt>;
@@ -690,8 +648,6 @@ struct TFunDecl : TExpr {
         }
         return s;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TCallExpr : TExpr {
@@ -718,8 +674,6 @@ struct TCallExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return Operands;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TAwaitExpr : TExpr {
@@ -738,8 +692,6 @@ struct TAwaitExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return { &Operand, 1 };
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 // Sugared AST node for input(...) expression, which is transformed into calls to input_xxx functions
@@ -761,8 +713,6 @@ struct TInputExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return Args;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 // Sugared AST node for output(...) expression, which is transformed into calls to output_xxx functions
@@ -827,8 +777,6 @@ struct TOutputExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return Operands;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TCastExpr : public TExpr {
@@ -854,8 +802,6 @@ struct TCastExpr : public TExpr {
     const std::string ToString() const override {
         return std::string("Cast<") + (Type ? Type->Kind.ToString() : std::string("?")) + ">";
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TBitcastExpr : public TExpr {
@@ -877,8 +823,6 @@ struct TBitcastExpr : public TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return { &Operand, 1 };
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 inline TExprPtr MakeCast(const TExprPtr& e, const TTypePtr& to) {
@@ -905,8 +849,6 @@ struct TIndexExpr : public TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return Operands;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TMultiIndexExpr : public TExpr {
@@ -933,8 +875,6 @@ struct TMultiIndexExpr : public TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return Operands;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TSliceExpr : public TExpr {
@@ -958,8 +898,6 @@ struct TSliceExpr : public TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return Operands;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 class TUseExpr : public TExpr {
@@ -976,8 +914,6 @@ public:
     const std::string ToString() const override {
         return "use \"" + ModuleName + "\"";
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 class TAssertStmt : public TExpr {
@@ -997,8 +933,6 @@ public:
     std::span<TExprPtr> MutableChildren() override {
         return { &Expr, 1 };
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 class TTypeDeclStmt : public TExpr {
@@ -1014,8 +948,6 @@ public:
         : TExpr(std::move(loc), std::move(type), NodeId)
         , GenericParams(std::move(genericParams))
     { }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 class TFieldAccessExpr : public TExpr {
@@ -1038,8 +970,6 @@ public:
     std::span<TExprPtr> MutableChildren() override {
         return { &Object, 1 };
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 // Constructs a struct value from per-field expressions. Type must be set to the struct type.
@@ -1060,8 +990,6 @@ public:
 
     std::span<const TExprPtr> Children() const override { return Fields; }
     std::span<TExprPtr> MutableChildren() override { return Fields; }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 class TFieldAssignExpr : public TExpr {
@@ -1087,8 +1015,6 @@ public:
     std::span<TExprPtr> MutableChildren() override {
         return Operands;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 // Lifetime AST nodes.
@@ -1104,7 +1030,6 @@ struct TRetainExpr : TExpr {
 
     std::span<const TExprPtr> Children() const override { return { &Value, 1 }; }
     std::span<TExprPtr> MutableChildren() override { return { &Value, 1 }; }
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TOwnLiteralExpr : TExpr {
@@ -1119,7 +1044,6 @@ struct TOwnLiteralExpr : TExpr {
 
     std::span<const TExprPtr> Children() const override { return { &Value, 1 }; }
     std::span<TExprPtr> MutableChildren() override { return { &Value, 1 }; }
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TMoveExpr : TExpr {
@@ -1134,7 +1058,6 @@ struct TMoveExpr : TExpr {
 
     std::span<const TExprPtr> Children() const override { return { &Value, 1 }; }
     std::span<TExprPtr> MutableChildren() override { return { &Value, 1 }; }
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TBorrowExpr : TExpr {
@@ -1149,7 +1072,6 @@ struct TBorrowExpr : TExpr {
 
     std::span<const TExprPtr> Children() const override { return { &Value, 1 }; }
     std::span<TExprPtr> MutableChildren() override { return { &Value, 1 }; }
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TDestroyExpr : TExpr {
@@ -1172,8 +1094,6 @@ struct TDestroyExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return std::span(Bodies).first(Bodies[1] ? 2 : 1);
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TReplaceExpr : TExpr {
@@ -1196,8 +1116,6 @@ struct TReplaceExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return Bodies;
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 enum class ECleanupExitKind {
@@ -1237,8 +1155,6 @@ struct TCleanupExitExpr : TExpr {
     std::span<TExprPtr> MutableChildren() override {
         return std::span(Operands).subspan(Operands[0] ? 0 : CleanupsOffset);
     }
-
-    void Accept(IVisitor& visitor) override;
 };
 
 struct TGlobalCleanupExpr : TExpr {
@@ -1253,60 +1169,8 @@ struct TGlobalCleanupExpr : TExpr {
 
     std::span<const TExprPtr> Children() const override { return Cleanups; }
     std::span<TExprPtr> MutableChildren() override { return Cleanups; }
-
-    void Accept(IVisitor& visitor) override;
 };
 // End lifetime AST nodes.
-
-struct IVisitor {
-    virtual ~IVisitor() = default;
-    virtual void Visit(TIdentExpr& node) = 0;
-    virtual void Visit(TAssignExpr& node) = 0;
-    virtual void Visit(TArrayAssignExpr& node) = 0;
-    virtual void Visit(TNumberExpr& node) = 0;
-    virtual void Visit(TStringLiteralExpr& node) = 0;
-    virtual void Visit(TUnaryExpr& node) = 0;
-    virtual void Visit(TBinaryExpr& node) = 0;
-    virtual void Visit(TBlockExpr& node) = 0;
-    virtual void Visit(TIfExpr& node) = 0;
-    virtual void Visit(TWhileStmtExpr& node) = 0;
-    virtual void Visit(TRepeatStmtExpr& node) = 0;
-    virtual void Visit(TForStmtExpr& node) = 0;
-    virtual void Visit(TTimesStmtExpr& node) = 0;
-    virtual void Visit(TBreakStmt& node) = 0;
-    virtual void Visit(TContinueStmt& node) = 0;
-    virtual void Visit(TReturnExpr& node) = 0;
-    virtual void Visit(TVarStmt& node) = 0;
-    virtual void Visit(TVarsBlockExpr& node) = 0;
-    virtual void Visit(TFunDecl& node) = 0;
-    virtual void Visit(TCallExpr& node) = 0;
-    virtual void Visit(TAwaitExpr& node) = 0;
-    virtual void Visit(TInputExpr& node) = 0;
-    virtual void Visit(TOutputExpr& node) = 0;
-    virtual void Visit(TCastExpr& node) = 0;
-    virtual void Visit(TBitcastExpr& node) = 0;
-    virtual void Visit(TIndexExpr& node) = 0;
-    virtual void Visit(TMultiIndexExpr& node) = 0;
-    virtual void Visit(TSliceExpr& node) = 0;
-    virtual void Visit(TUseExpr& node) = 0;
-    virtual void Visit(TAssertStmt& node) = 0;
-    virtual void Visit(TTypeDeclStmt& node) = 0;
-    virtual void Visit(TFieldAccessExpr& node) = 0;
-    virtual void Visit(TStructConstructExpr& node) = 0;
-    virtual void Visit(TFieldAssignExpr& node) = 0;
-    virtual void Visit(TRetainExpr& node) = 0;
-    virtual void Visit(TOwnLiteralExpr& node) = 0;
-    virtual void Visit(TMoveExpr& node) = 0;
-    virtual void Visit(TBorrowExpr& node) = 0;
-    virtual void Visit(TDestroyExpr& node) = 0;
-    virtual void Visit(TReplaceExpr& node) = 0;
-    virtual void Visit(TCleanupExitExpr& node) = 0;
-    virtual void Visit(TGlobalCleanupExpr& node) = 0;
-    virtual void Visit(TVectorExpr& node) = 0;
-
-    virtual void VisitOtherwise(TExpr& node) = 0;
-     // Add more
-};
 
 template<typename TransformFunctor, typename FilterFunctor>
 bool TransformAst(TExprPtr& result, TExprPtr node, TransformFunctor f, FilterFunctor filter) {
