@@ -29,8 +29,6 @@ struct TTagExpr : TExpr {
     {}
 
     std::span<const TExprPtr> Children() const override { return { &Child, 1 }; }
-
-    void Accept(IVisitor& visitor) override { visitor.VisitOtherwise(*this); }
 };
 
 // Custom node: (pair <left> <right>)
@@ -48,8 +46,6 @@ struct TPairExpr : TExpr {
     auto& Right(this auto& self) { return self.Operands[1]; }
 
     std::span<const TExprPtr> Children() const override { return Operands; }
-
-    void Accept(IVisitor& visitor) override { visitor.VisitOtherwise(*this); }
 };
 
 TPrintOptions MakeOptions(bool pretty = false) {
@@ -167,7 +163,6 @@ TEST(PrinterCustomNodes, UnknownNodeThrows) {
         TUnknown()
             : TExpr(TExprNodeId{"Unknown"})
         {}
-        void Accept(IVisitor& v) override { v.VisitOtherwise(*this); }
     };
     auto expr = MakeIntrusive<TUnknown>();
     TPrintOptions opts;
