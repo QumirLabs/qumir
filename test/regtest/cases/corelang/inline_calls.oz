@@ -1,3 +1,4 @@
+; disable_tpde
 (block
   (use vector)
   (type Pair <struct (A i64) (B i64)>)

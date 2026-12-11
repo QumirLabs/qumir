@@ -1,4 +1,4 @@
-| disable_jsexec
+| disable_jsexec disable_tpde
 использовать Робот
 
 алг caller

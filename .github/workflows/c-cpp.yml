@@ -98,6 +98,10 @@ jobs:
         update_packager_index: false
         prepend_symlinks_to_path: false
         store_cache: ${{ github.event_name == 'push' }}
+        # Own key per arch: the default restore keys fall back to the LLVM 20 job's cache.
+        override_cache_key: ccache-tpde-${{ matrix.arch }}-${{ github.run_id }}
+        override_cache_key_fallback: |
+          ccache-tpde-${{ matrix.arch }}-
         remove_stale_cache: false
         ccache_options: |
           max_size=2G

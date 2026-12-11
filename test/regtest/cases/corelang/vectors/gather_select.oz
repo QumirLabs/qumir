@@ -1,3 +1,4 @@
+; disable_tpde
 (block
   (use Vector)
   (var hints = 0)
