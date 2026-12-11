@@ -1440,8 +1440,8 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
             break;
         }
         case EVMOp::Call: {
-            assert(instr.Operands[1].Type == TVMOperand::EType::Imm && "callee must be Imm(id)");
-            const int64_t calleeId = instr.Operands[1].Imm.Value;
+            // An indirect call reads the function index from a register.
+            const int64_t calleeId = ReadOperand(regs, instr.Operands[1]);
 
             assert(calleeId >=0 && calleeId < Module.Functions.size() && "Invalid callee id");
             TFunction* calleeFn = Module.Functions.data() + calleeId;

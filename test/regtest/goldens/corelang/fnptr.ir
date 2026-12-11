@@ -1,0 +1,203 @@
+function <main> () { ; void
+  block {
+    label: label(0)
+    fnptr tmp(0,ptr to func(i64, i64) -> i64) = add 
+    stre local(0,ptr to func(i64, i64) -> i64) tmp(0,ptr to func(i64, i64) -> i64) 
+    load tmp(1,ptr to func(i64, i64) -> i64) = local(0,ptr to func(i64, i64) -> i64) 
+    arg imm(2,i64) 
+    arg imm(3,i64) 
+    call tmp(2,i64) = tmp(1,ptr to func(i64, i64) -> i64) 
+    arg tmp(2,i64) 
+    arg imm(0,i64) 
+    call output_int64 
+    arg imm(1,ptr to i8) 
+    call output_string 
+    fnptr tmp(3,ptr to func(i64, i64) -> i64) = mul 
+    arg tmp(3,ptr to func(i64, i64) -> i64) 
+    arg imm(6,i64) 
+    arg imm(7,i64) 
+    call tmp(4,i64) = apply 
+    arg tmp(4,i64) 
+    arg imm(0,i64) 
+    call output_int64 
+    arg imm(2,ptr to i8) 
+    call output_string 
+    salloc tmp(5,ptr to struct { ptr to func(i64, i64) -> i64; i64}) = imm(16,i64) 
+    fnptr tmp(6,ptr to func(i64, i64) -> i64) = mul 
+    + tmp(7,ptr to ptr to func(i64, i64) -> i64) = tmp(5,ptr to struct { ptr to func(i64, i64) -> i64; i64}) imm(0,i64) 
+    ste tmp(7,ptr to ptr to func(i64, i64) -> i64) tmp(6,ptr to func(i64, i64) -> i64) 
+    + tmp(8,ptr to i64) = tmp(5,ptr to struct { ptr to func(i64, i64) -> i64; i64}) imm(8,i64) 
+    ste tmp(8,ptr to i64) imm(100,i64) 
+    stre local(1,struct { ptr to func(i64, i64) -> i64; i64}) tmp(5,ptr to struct { ptr to func(i64, i64) -> i64; i64}) 
+    lea tmp(9,ptr to struct { ptr to func(i64, i64) -> i64; i64}) = local(1,struct { ptr to func(i64, i64) -> i64; i64}) 
+    + tmp(10,ptr to ptr to func(i64, i64) -> i64) = tmp(9,ptr to struct { ptr to func(i64, i64) -> i64; i64}) imm(0,i64) 
+    lde tmp(11,ptr to func(i64, i64) -> i64) = tmp(10,ptr to ptr to func(i64, i64) -> i64) 
+    arg imm(4,i64) 
+    arg imm(5,i64) 
+    call tmp(12,i64) = tmp(11,ptr to func(i64, i64) -> i64) 
+    lea tmp(13,ptr to struct { ptr to func(i64, i64) -> i64; i64}) = local(1,struct { ptr to func(i64, i64) -> i64; i64}) 
+    + tmp(14,ptr to i64) = tmp(13,ptr to struct { ptr to func(i64, i64) -> i64; i64}) imm(8,i64) 
+    lde tmp(15,i64) = tmp(14,ptr to i64) 
+    + tmp(16,i64) = tmp(12,i64) tmp(15,i64) 
+    arg tmp(16,i64) 
+    arg imm(0,i64) 
+    call output_int64 
+    arg imm(2,ptr to i8) 
+    call output_string 
+    stre local(6,i64) imm(0,i64) 
+    - tmp(17,i64) = imm(1,i64) imm(0,i64) 
+    + tmp(18,i64) = tmp(17,i64) imm(1,i64) 
+    stre local(7,i64) tmp(18,i64) 
+    * tmp(19,i64) = imm(1,i64) tmp(18,i64) 
+    stre local(8,i64) tmp(19,i64) 
+    load tmp(20,i64) = local(8,i64) 
+    * tmp(21,i64) = tmp(20,i64) imm(8,i64) 
+    arg tmp(21,i64) 
+    call tmp(22,ptr to ptr to func(i64, i64) -> i64) = array_create 
+    stre local(2,ptr to ptr to func(i64, i64) -> i64) tmp(22,ptr to ptr to func(i64, i64) -> i64) 
+    load tmp(23,ptr to ptr to func(i64, i64) -> i64) = local(2,ptr to ptr to func(i64, i64) -> i64) 
+    mov tmp(24,ptr to ptr to func(i64, i64) -> i64) = tmp(23,ptr to ptr to func(i64, i64) -> i64) 
+    stre local(3,ptr to ptr to func(i64, i64) -> i64) tmp(24,ptr to ptr to func(i64, i64) -> i64) 
+    load tmp(25,ptr to ptr to func(i64, i64) -> i64) = local(3,ptr to ptr to func(i64, i64) -> i64) 
+    * tmp(26,i64) = imm(0,i64) imm(8,i64) 
+    + tmp(27,ptr to ptr to func(i64, i64) -> i64) = tmp(25,ptr to ptr to func(i64, i64) -> i64) tmp(26,i64) 
+    fnptr tmp(28,ptr to func(i64, i64) -> i64) = add 
+    ste tmp(27,ptr to ptr to func(i64, i64) -> i64) tmp(28,ptr to func(i64, i64) -> i64) 
+    load tmp(29,ptr to ptr to func(i64, i64) -> i64) = local(3,ptr to ptr to func(i64, i64) -> i64) 
+    * tmp(30,i64) = imm(1,i64) imm(8,i64) 
+    + tmp(31,ptr to ptr to func(i64, i64) -> i64) = tmp(29,ptr to ptr to func(i64, i64) -> i64) tmp(30,i64) 
+    fnptr tmp(32,ptr to func(i64, i64) -> i64) = mul 
+    ste tmp(31,ptr to ptr to func(i64, i64) -> i64) tmp(32,ptr to func(i64, i64) -> i64) 
+    load tmp(33,ptr to ptr to func(i64, i64) -> i64) = local(3,ptr to ptr to func(i64, i64) -> i64) 
+    * tmp(34,i64) = imm(0,i64) imm(8,i64) 
+    + tmp(35,ptr to ptr to func(i64, i64) -> i64) = tmp(33,ptr to ptr to func(i64, i64) -> i64) tmp(34,i64) 
+    lde tmp(36,ptr to func(i64, i64) -> i64) = tmp(35,ptr to ptr to func(i64, i64) -> i64) 
+    arg imm(10,i64) 
+    arg imm(1,i64) 
+    call tmp(37,i64) = tmp(36,ptr to func(i64, i64) -> i64) 
+    arg tmp(37,i64) 
+    arg imm(0,i64) 
+    call output_int64 
+    arg imm(1,ptr to i8) 
+    call output_string 
+    load tmp(38,ptr to ptr to func(i64, i64) -> i64) = local(3,ptr to ptr to func(i64, i64) -> i64) 
+    * tmp(39,i64) = imm(1,i64) imm(8,i64) 
+    + tmp(40,ptr to ptr to func(i64, i64) -> i64) = tmp(38,ptr to ptr to func(i64, i64) -> i64) tmp(39,i64) 
+    lde tmp(41,ptr to func(i64, i64) -> i64) = tmp(40,ptr to ptr to func(i64, i64) -> i64) 
+    arg imm(10,i64) 
+    arg imm(2,i64) 
+    call tmp(42,i64) = tmp(41,ptr to func(i64, i64) -> i64) 
+    arg tmp(42,i64) 
+    arg imm(0,i64) 
+    call output_int64 
+    arg imm(2,ptr to i8) 
+    call output_string 
+    fnptr tmp(43,ptr to func(f64, i64) -> f64) = scaled 
+    stre local(4,ptr to func(f64, i64) -> f64) tmp(43,ptr to func(f64, i64) -> f64) 
+    load tmp(44,ptr to func(f64, i64) -> f64) = local(4,ptr to func(f64, i64) -> f64) 
+    arg imm(4609434218613702656,f64) 
+    arg imm(4,i64) 
+    call tmp(45,f64) = tmp(44,ptr to func(f64, i64) -> f64) 
+    arg tmp(45,f64) 
+    arg imm(0,i64) 
+    arg imm(-1,i64) 
+    call output_double 
+    arg imm(2,ptr to i8) 
+    call output_string 
+    fnptr tmp(46,ptr to func(i64) -> void) = show 
+    stre local(5,ptr to func(i64) -> void) tmp(46,ptr to func(i64) -> void) 
+    load tmp(47,ptr to func(i64) -> void) = local(5,ptr to func(i64) -> void) 
+    arg imm(7,i64) 
+    call tmp(47,ptr to func(i64) -> void) 
+    load tmp(48,ptr to ptr to func(i64, i64) -> i64) = local(2,ptr to ptr to func(i64, i64) -> i64) 
+    arg tmp(48,ptr to ptr to func(i64, i64) -> i64) 
+    call array_destroy 
+    jmp label(1) 
+  }
+  block {
+    label: label(1)
+    ret 
+  }
+}
+function apply (local(0), local(1), local(2)) { ; i64
+  block {
+    label: label(0)
+    load tmp(0,ptr to func(i64, i64) -> i64) = local(0,ptr to func(i64, i64) -> i64) 
+    load tmp(1,i64) = local(1,i64) 
+    load tmp(2,i64) = local(2,i64) 
+    arg tmp(1,i64) 
+    arg tmp(2,i64) 
+    call tmp(3,i64) = tmp(0,ptr to func(i64, i64) -> i64) 
+    stre local(3,i64) tmp(3,i64) 
+    jmp label(1) 
+  }
+  block {
+    label: label(1)
+    load tmp(4,i64) = local(3,i64) 
+    ret tmp(4,i64) 
+  }
+}
+function add (local(0), local(1)) { ; i64
+  block {
+    label: label(0)
+    load tmp(0,i64) = local(0,i64) 
+    load tmp(1,i64) = local(1,i64) 
+    + tmp(2,i64) = tmp(0,i64) tmp(1,i64) 
+    stre local(2,i64) tmp(2,i64) 
+    jmp label(1) 
+  }
+  block {
+    label: label(1)
+    load tmp(3,i64) = local(2,i64) 
+    ret tmp(3,i64) 
+  }
+}
+function mul (local(0), local(1)) { ; i64
+  block {
+    label: label(0)
+    load tmp(0,i64) = local(0,i64) 
+    load tmp(1,i64) = local(1,i64) 
+    * tmp(2,i64) = tmp(0,i64) tmp(1,i64) 
+    stre local(2,i64) tmp(2,i64) 
+    jmp label(1) 
+  }
+  block {
+    label: label(1)
+    load tmp(3,i64) = local(2,i64) 
+    ret tmp(3,i64) 
+  }
+}
+function scaled (local(0), local(1)) { ; f64
+  block {
+    label: label(0)
+    load tmp(0,f64) = local(0,f64) 
+    load tmp(1,i64) = local(1,i64) 
+    i2f tmp(2,f64) = tmp(1,i64) 
+    * tmp(3,f64) = tmp(0,f64) tmp(2,f64) 
+    stre local(2,f64) tmp(3,f64) 
+    jmp label(1) 
+  }
+  block {
+    label: label(1)
+    load tmp(4,f64) = local(2,f64) 
+    ret tmp(4,f64) 
+  }
+}
+function show (local(0)) { ; void
+  block {
+    label: label(0)
+    arg imm(3,ptr to i8) 
+    call output_string 
+    load tmp(0,i64) = local(0,i64) 
+    arg tmp(0,i64) 
+    arg imm(0,i64) 
+    call output_int64 
+    arg imm(2,ptr to i8) 
+    call output_string 
+    jmp label(1) 
+  }
+  block {
+    label: label(1)
+    ret 
+  }
+}

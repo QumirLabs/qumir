@@ -546,7 +546,7 @@ TTypeTask ParseCompositeType(TParserContext& context, TLocation location) {
         co_return context.Types.MakeTensor(std::move(elementType), std::move(shape));
     }
 
-    if (head == "fun") {
+    if (head == "fun" || head == "fnptr") {
         auto returnType = co_await ParseType(context);
         auto params = co_await ParseTypeList(context);
         while (true) {
@@ -554,7 +554,11 @@ TTypeTask ParseCompositeType(TParserContext& context, TLocation location) {
             if (IsOp(token, '>')) break;
             if (token.IsEof()) co_return Error(token, "expected '>'");
         }
-        co_return context.Types.MakeFunction(std::move(params), std::move(returnType));
+        auto function = context.Types.MakeFunction(std::move(params), std::move(returnType));
+        if (head == "fnptr") {
+            co_return context.Types.MakePointer(function);
+        }
+        co_return function;
     }
     if (head == "future") {
         auto resultType = co_await ParseType(context);
@@ -985,6 +989,15 @@ TListHandlerMap MakeDefaultHandlers() {
             auto callee = co_await ParseExpr(ctx);
             auto args = co_await ParseExprsUntil(ctx, ')');
             co_return MakeIntrusive<TCallExpr>(loc, std::move(callee), std::move(args));
+        }},
+        {"fnptr", [](TParserContext& ctx, TLocation loc) -> TAstTask {
+            auto name = ctx.Stream.Next();
+            if (name.Type != TToken::Identifier) {
+                co_return Error(name, "expected function name");
+            }
+            co_await Expect(ctx, ')');
+            auto function = MakeIntrusive<TIdentExpr>(name.Location, name.Name);
+            co_return MakeIntrusive<TUnaryExpr>(loc, TOperator("fnptr"), std::move(function));
         }},
         {"await", [](TParserContext& ctx, TLocation loc) -> TAstTask {
             auto operand = co_await ParseExpr(ctx);

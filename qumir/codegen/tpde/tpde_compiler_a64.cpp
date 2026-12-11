@@ -62,9 +62,13 @@ struct TCompilerA64
 
     void load_address_of_var_reference(AsmReg dst, tpde::AssignmentPartRef ap) {
         const auto& ref = Ir->VarRef(ap.variable_ref_data());
-        SymRef sym = ref.IsString
+        SymAddress(dst, ref.IsString
             ? StrSyms[ref.Index]
-            : SlotSyms[ref.Index];
+            : SlotSyms[ref.Index]);
+    }
+
+    // Address of a symbol defined in this object.
+    void SymAddress(AsmReg dst, SymRef sym) {
         this->text_writer.ensure_space(8);
         this->reloc_text(sym, tpde::elf::R_AARCH64_ADR_PREL_PG_HI21, this->text_writer.offset());
         ASMNC(ADRP, dst, 0, 0);

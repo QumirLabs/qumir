@@ -109,6 +109,18 @@ if(QUMIR_NODE_EXECUTABLE)
             --xml ${CMAKE_BINARY_DIR}/test/test_js_core_module.xml
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     )
+    # fnptr targets go to the funcref table, calls through them to call_indirect.
+    add_test(
+        NAME test_exec_js_core_fnptr
+        COMMAND ${QUMIR_NODE_EXECUTABLE} ${CMAKE_SOURCE_DIR}/test/test_exec.js
+            --root ${CMAKE_SOURCE_DIR}/test/regtest/
+            --runtime ${CMAKE_SOURCE_DIR}/qumir/runtime/js/
+            --wasm-dir ${CMAKE_BINARY_DIR}/wasm-output-core-fnptr
+            --core
+            --filter corelang/fnptr*
+            --xml ${CMAKE_BINARY_DIR}/test/test_js_core_fnptr.xml
+        WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
+    )
     # Regression for wasm32 struct layout (Ptr field offset must match the
     # real 4-byte-pointer wasm32 DataLayout, not the 8-byte default). Runs at
     # -O3 since that is where the pre-fix offset mismatch produced UB that

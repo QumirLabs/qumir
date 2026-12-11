@@ -122,6 +122,25 @@ TEST(VMPrepared, IntegerArithmeticWrapsAround) {
     EXPECT_EQ(call("mul", Min, -1), Min);
 }
 
+TEST(VMPrepared, PreparesFnPtrTargets) {
+    TProgram program(R"((block
+  (fun entry ((var x i64)) -> i64
+    (block
+      (var f <fnptr i64 (i64)>)
+      (= f (fnptr triple))
+      (return (call f x))))
+  (fun triple ((var x i64)) -> i64 (block (return (* x 3))))
+))");
+    auto& entry = program.Get("entry");
+    ASSERT_TRUE(program.Compiler.Prepare({&entry}));
+    EXPECT_NE(program.Get("triple").Exec, nullptr);
+    TInstance instance(program);
+    ASSERT_TRUE(instance.Interpreter.Initialize());
+    auto res = instance.Interpreter.Invoke(entry, {14});
+    ASSERT_TRUE(res) << res.error().ToString();
+    EXPECT_EQ(*res, 42);
+}
+
 TEST(VMPrepared, PrepareAndInvokeManyTimes) {
     TProgram program(KernelSource);
     auto& entry = program.Get("entry");

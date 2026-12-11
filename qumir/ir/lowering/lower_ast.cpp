@@ -1269,6 +1269,16 @@ TExpectedTask<TAstLowerer::TValueWithBlock, TError, TLocation> TAstLowerer::Lowe
 
 TExpectedTask<TAstLowerer::TValueWithBlock, TError, TLocation> TAstLowerer::LowerUnary(TUnaryExpr* unary, const TBlockScope& scope) {
     TInstrEmitter emitter{Builder, InstDebugInfo(unary->Location, scope.Id.Id), DebugPoints_, Module.DebugOptions.EmitDebugInfo};
+    if (unary->Operator == "fnptr") {
+        auto ident = TMaybeNode<TIdentExpr>(unary->Operand).Cast();
+        auto symbol = Context.Lookup(ident->Name, scope.Id);
+        if (!symbol) {
+            co_return TError(ident->Location, TErrorString::Get<EErrorId::UNBOUND_FUNCTION_SYMBOL>(ident->Name, scope.Id.Id));
+        }
+        auto tmp = emitter.Emit1("fnptr"_op, {TImm{symbol->Id}});
+        Builder.SetType(tmp, FromAstType(unary->Type, Module.Types));
+        co_return TValueWithBlock{ tmp, Builder.CurrentBlockLabel() };
+    }
     auto operand = co_await Lower(unary->Operand, scope);
     if (!operand.Value) {
         co_return TError(unary->Operand->Location, TErrorString::Get<EErrorId::OPERAND_OF_UNARY_NOT_NUMBER>());
@@ -1985,7 +1995,16 @@ TExpectedTask<TAstLowerer::TValueWithBlock, TError, TLocation> TAstLowerer::Lowe
 
     int32_t calleeSymId = -1;
     std::string calleeName;
-    if (auto maybeIdent = TMaybeNode<TIdentExpr>(call->Callee())) {
+    // A <fnptr ...> value is called indirectly, with the signature of its type.
+    auto signature = FnPtrSignature(call->Callee()->Type);
+    std::optional<TOperand> fnPtr;
+    if (signature) {
+        auto callee = co_await Lower(call->Callee(), scope);
+        if (!callee.Value) {
+            co_return TError(call->Callee()->Location, TErrorString::Get<EErrorId::INVALID_ARGUMENT>());
+        }
+        fnPtr = callee.Value;
+    } else if (auto maybeIdent = TMaybeNode<TIdentExpr>(call->Callee())) {
         auto ident = maybeIdent.Cast();
         auto sidOpt = Context.Lookup(ident->Name, scope.Id);
         calleeName = ident->Name;
@@ -1995,23 +2014,27 @@ TExpectedTask<TAstLowerer::TValueWithBlock, TError, TLocation> TAstLowerer::Lowe
         co_return TError(call->Callee()->Location, TErrorString::Get<EErrorId::FUNCTION_CALL_NON_IDENTIFIER>());
     }
 
-    auto funDecl = TMaybeNode<TFunDecl>(Context.GetSymbolNode(NSemantics::TSymbolId{calleeSymId})).Cast();
-    if (!funDecl) {
-        co_return TError(call->Callee()->Location, TErrorString::Get<EErrorId::NOT_A_FUNCTION>());
+    TFunDecl* funDecl = nullptr;
+    if (!signature) {
+        funDecl = TMaybeNode<TFunDecl>(Context.GetSymbolNode(NSemantics::TSymbolId{calleeSymId})).Cast();
+        if (!funDecl) {
+            co_return TError(call->Callee()->Location, TErrorString::Get<EErrorId::NOT_A_FUNCTION>());
+        }
+        if (auto op = NSemantics::VectorIntrinsic(funDecl->MangledName); !op.empty()) {
+            co_return co_await LowerVectorIntrinsic(*call, op, scope);
+        }
+        signature = TMaybeType<TFunctionType>(funDecl->Type).Cast();
     }
-    if (auto op = NSemantics::VectorIntrinsic(funDecl->MangledName); !op.empty()) {
-        co_return co_await LowerVectorIntrinsic(*call, op, scope);
-    }
-    const auto& futureResultType = FutureResultType(funDecl->RetType);
+    const auto& resultType = funDecl ? funDecl->RetType : signature->ReturnType;
+    const auto& futureResultType = FutureResultType(resultType);
     TTypePtr returnType = futureResultType
         ? Context.Types().MakePointer(Context.Types().Make<TVoidType>())
-        : PhysicalCallResultType(funDecl->RetType);
-    const std::vector<TTypePtr>* argTypes = nullptr;
-    if (auto maybeFuncType = TMaybeType<TFunctionType>(funDecl->Type)) {
-        argTypes = &maybeFuncType.Cast()->ParamTypes;
-    }
+        : PhysicalCallResultType(resultType);
+    const std::vector<TTypePtr>* argTypes = signature
+        ? &signature->ParamTypes
+        : nullptr;
 
-    bool isExternalCall = funDecl->IsExternal();
+    bool isExternalCall = funDecl && funDecl->IsExternal();
     if (isExternalCall && !Module.SymIdToExtFuncIdx.contains(calleeSymId)) {
         ImportExternalFunction(calleeSymId, *funDecl);
     }
@@ -2060,7 +2083,7 @@ TExpectedTask<TAstLowerer::TValueWithBlock, TError, TLocation> TAstLowerer::Lowe
 
         argv.push_back(*av.Value);
     }
-    if (funDecl->NeedsLocator) {
+    if (funDecl && funDecl->NeedsLocator) {
         auto locatorId = co_await GlobalSymbolId("builtin::record_locator");
         const int i64 = Module.Types.I(EKind::I64);
         emitter.Emit0("arg"_op, {TImm{.Value = call->Location.Line, .TypeId = i64}});
@@ -2079,16 +2102,17 @@ TExpectedTask<TAstLowerer::TValueWithBlock, TError, TLocation> TAstLowerer::Lowe
         returnsValue = true;
     }
 
+    const TOperand callee = fnPtr ? *fnPtr : TOperand{TImm{calleeSymId}};
     std::optional<TOperand> tmp = std::nullopt;
     if (returnsValue) {
-        tmp = emitter.Emit1("call"_op, {TImm{calleeSymId}});
+        tmp = emitter.Emit1("call"_op, {callee});
         int returnTypeId = FromAstType(returnType, Module.Types);
         Builder.SetType(tmp->Tmp, returnTypeId);
         if (Module.Types.GetKind(returnTypeId) == EKind::Struct) {
             tmp = co_await EnsureStructAddress(*tmp, returnTypeId, "$call_result", call->Location, scope.Id.Id);
         }
     } else {
-        emitter.Emit0("call"_op, {TImm{calleeSymId}});
+        emitter.Emit0("call"_op, {callee});
     }
     co_return TValueWithBlock{ tmp, Builder.CurrentBlockLabel() };
 }
@@ -2288,14 +2312,13 @@ std::expected<std::monostate, TError> TAstLowerer::LowerTop(
                 collectReferencedFunctions(fun.Cast()->LastAssert(), NSemantics::TScopeId{fun.Cast()->Body()->Scope});
             }
             return;
-        } else if (auto call = TMaybeNode<TCallExpr>(node)) {
-            if (auto ident = TMaybeNode<TIdentExpr>(call.Cast()->Callee())) {
-                if (auto symbol = Context.Lookup(ident.Cast()->Name, currentScope)) {
-                    if (TMaybeNode<TFunDecl>(
-                            Context.GetSymbolNode(NSemantics::TSymbolId{symbol->Id})))
-                    {
-                        markFunctionReachable(symbol->Id);
-                    }
+        } else if (auto ident = TMaybeNode<TIdentExpr>(node)) {
+            // A function name is a call target or the operand of fnptr.
+            if (auto symbol = Context.Lookup(ident.Cast()->Name, currentScope)) {
+                if (TMaybeNode<TFunDecl>(
+                        Context.GetSymbolNode(NSemantics::TSymbolId{symbol->Id})))
+                {
+                    markFunctionReachable(symbol->Id);
                 }
             }
         }

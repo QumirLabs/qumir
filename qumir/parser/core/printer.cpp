@@ -180,9 +180,13 @@ void TPrinter::PrintType(const TTypePtr& type, int level) {
         PrintType(t.Cast()->ElementType, level);
         *Out << ' ' << t.Cast()->Arity << '>';
     } else if (auto t = TMaybeType<TPointerType>(type)) {
-        *Out << "<ptr ";
-        PrintType(t.Cast()->PointeeType, level);
-        *Out << '>';
+        if (auto function = TMaybeType<TFunctionType>(t.Cast()->PointeeType)) {
+            PrintFunctionType(*function.Cast(), level, "fnptr");
+        } else {
+            *Out << "<ptr ";
+            PrintType(t.Cast()->PointeeType, level);
+            *Out << '>';
+        }
     } else if (auto t = TMaybeType<TReferenceType>(type)) {
         *Out << "<ref ";
         PrintType(t.Cast()->ReferencedType, level);
@@ -608,8 +612,8 @@ const TStructType* TPrinter::GetStructType(const TTypePtr& type) {
     return TMaybeType<TStructType>(type).Cast();
 }
 
-void TPrinter::PrintFunctionType(const TFunctionType& type, int level) {
-    *Out << "<fun ";
+void TPrinter::PrintFunctionType(const TFunctionType& type, int level, std::string_view head) {
+    *Out << '<' << head << ' ';
     PrintType(type.ReturnType, level);
     *Out << " (";
     for (size_t i = 0; i < type.ParamTypes.size(); ++i) {

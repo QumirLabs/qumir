@@ -602,6 +602,14 @@ struct TCompilerCommon
                 return true;
             case "call"_op:
                 return CompileCall(rec);
+            case "fnptr"_op: {
+                AsmReg reg;
+                auto addr = SizedTemp(8, TConfig::GP_BANK, reg);
+                D().SymAddress(reg, this->func_syms[Module.SymIdToFuncIdx.at(instr.Operands[0].Imm.Value)]);
+                ValueRef res = this->result_ref(rec.Result);
+                res.part(0).set_value(std::move(addr));
+                return true;
+            }
             case "ret"_op:
                 return CompileRet(rec);
             case "jmp"_op:
@@ -1684,12 +1692,20 @@ struct TCompilerCommon
 
     bool CompileCall(const TInstRec& rec) {
         const auto& instr = *rec.Instr;
-        int sym = instr.Operands[0].Imm.Value;
+        // An indirect call: operand 0 is a fnptr value, rec.Pos[0].
+        const bool indirect = instr.Operands[0].Type != TOperand::EType::Imm;
+        int sym = indirect
+            ? -1
+            : instr.Operands[0].Imm.Value;
         std::vector<int> params;
         int retType = -1;
-        u32 funcIdx;
+        u32 funcIdx = 0;
         const TExternalFunction* ext = nullptr;
-        if (auto it = Module.SymIdToFuncIdx.find(sym); it != Module.SymIdToFuncIdx.end()) {
+        if (indirect) {
+            const auto& sig = Module.Types.GetFuncSig(Module.Types.UnderlyingType(TypeOf(rec.Pos[0])));
+            params = sig.Params;
+            retType = sig.Result;
+        } else if (auto it = Module.SymIdToFuncIdx.find(sym); it != Module.SymIdToFuncIdx.end()) {
             const auto& callee = Module.Functions[it->second];
             for (const auto& a : callee.ArgLocals) {
                 params.push_back(callee.LocalTypes[a.Idx]);
@@ -1781,7 +1797,12 @@ struct TCompilerCommon
                 return false;
             }
         }
-        cb.call(this->func_syms[funcIdx]);
+        if (indirect) {
+            ValueRef target = this->val_ref(rec.Pos[0]);
+            cb.call(target.part(0));
+        } else {
+            cb.call(this->func_syms[funcIdx]);
+        }
         if (cRet && hasResult) {
             if (TypeOf(rec.Result) != retType) {
                 return false;

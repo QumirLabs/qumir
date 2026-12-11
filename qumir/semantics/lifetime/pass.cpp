@@ -783,23 +783,37 @@ private:
             changed = result.value() || changed;
         }
 
-        auto callee = TMaybeNode<TIdentExpr>(call->Callee());
-        if (!callee) {
-            return std::unexpected(TError(
-                call->Location,
-                "Lifetime call rewrite requires an identifier callee."));
+        // A call through a fnptr value takes its parameter types from the signature.
+        const auto* signature = FnPtrSignature(call->Callee()->Type);
+        TFunDecl* function = nullptr;
+        if (signature) {
+            auto result = RewriteExpr(call->Callee(), scopeId, true);
+            if (!result) {
+                return std::unexpected(result.error());
+            }
+            changed = result.value() || changed;
+        } else {
+            auto callee = TMaybeNode<TIdentExpr>(call->Callee());
+            if (!callee) {
+                return std::unexpected(TError(
+                    call->Location,
+                    "Lifetime call rewrite requires an identifier callee."));
+            }
+            auto symbol = Context_.Lookup(callee.Cast()->Name, scopeId);
+            auto declaration = symbol
+                ? Context_.GetSymbolNode(TSymbolId{symbol->Id})
+                : nullptr;
+            function = TMaybeNode<TFunDecl>(declaration).Cast();
+            if (!function) {
+                return std::unexpected(TError(
+                    call->Location,
+                    "Cannot resolve call target '" + callee.Cast()->Name + "'."));
+            }
         }
-        auto symbol = Context_.Lookup(callee.Cast()->Name, scopeId);
-        auto declaration = symbol
-            ? Context_.GetSymbolNode(TSymbolId{symbol->Id})
-            : nullptr;
-        auto function = TMaybeNode<TFunDecl>(declaration);
-        if (!function) {
-            return std::unexpected(TError(
-                call->Location,
-                "Cannot resolve call target '" + callee.Cast()->Name + "'."));
-        }
-        if (call->Args().size() != function.Cast()->Params.size()) {
+        const size_t paramCount = function
+            ? function->Params.size()
+            : signature->ParamTypes.size();
+        if (call->Args().size() != paramCount) {
             return std::unexpected(TError(
                 call->Location,
                 "Call argument count changed before lifetime rewrite."));
@@ -809,7 +823,9 @@ private:
         std::vector<TExprPtr> cleanups;
         for (size_t i = 0; i < call->Args().size(); ++i) {
             auto& argument = call->Args()[i];
-            const auto& parameterType = function.Cast()->Params[i]->Type;
+            const auto& parameterType = function
+                ? function->Params[i]->Type
+                : signature->ParamTypes[i];
             if (TMaybeType<TReferenceType>(parameterType)
                 || !IsString(parameterType))
             {
@@ -831,8 +847,9 @@ private:
                 continue;
             }
             if (*ownership == EValueOwnership::Literal
-                && function.Cast()->IsExternal()
-                && !function.Cast()->RequireArgsMaterialization)
+                && function
+                && function->IsExternal()
+                && !function->RequireArgsMaterialization)
             {
                 continue;
             }

@@ -633,6 +633,40 @@ pointer lowering expects a named collection; for example, write
 `(index data row)`. There is no general source-level address-of operator.
 Use a reference parameter when a function needs to modify an existing object.
 
+### Function pointers
+
+`<fnptr Result (ArgumentTypes...)>` holds the address of a function with that
+signature. `(fnptr name)` takes the address of a named function; a bare
+function name is not a value. `call` on an expression of a fnptr type calls
+through it, so the same form makes direct and indirect calls:
+
+```core
+(block
+  (type Op <struct (apply <fnptr i64 (i64 i64)>) (bias i64)>)
+
+  (fun <main> ()
+    (block
+      (var op = (: (struct ((apply (fnptr add)) (bias 1))) Op))
+      (output (+ (call (field op apply) 2 3) (field op bias)) "\n")))
+
+  (fun add ((var a i64) (var b i64)) -> i64
+    (block
+      (return (+ a b)))))
+```
+
+This prints `6`. A fnptr is a pointer-sized value: it lives in locals,
+parameters, fields, and storage reached through `<ptr T>`. It is
+`<ptr <fun ...>>` underneath, so it converts implicitly to `<ptr void>` and
+by explicit `cast` to integers and other pointers. The target must be one
+plain Qumir function: not overloaded, generic, suspending, or `extern`. A
+fnptr captures no environment; there are no closures.
+
+On native targets a fnptr is the machine address of the function, so objects
+compiled separately and linked into one process can call each other through
+it. On wasm it is an index into the module's function table, which holds only
+the functions whose address is taken. In the VM it is the function's index in
+the program.
+
 ## Overloads and generic functions
 
 ### Choosing between overloads
@@ -1237,6 +1271,7 @@ Both match widths remain available regardless of the backend selector.
 | `<ptr T>` | Raw pointer |
 | `<ref T>` | Reference, typically a function parameter |
 | `<fun Result (ArgumentTypes...)>` | Function signature type |
+| `<fnptr Result (ArgumentTypes...)>` | Function pointer |
 | `<future T>` | Result of a potentially suspending operation |
 
 The long named-type form may also carry its underlying type, for example
@@ -1275,6 +1310,7 @@ continue
 
 (fun name [generic-parameters...] (parameters...) -> result (attrs ...) body)
 (call function arguments...)
+(fnptr function)
 (type name [generic-parameters...] underlying-type)
 (use module)
 (pragma language overloads)

@@ -604,6 +604,14 @@ inline TTypePtr FutureResultType(const TTypePtr& type) {
     return nullptr;
 }
 
+// The signature of a <fnptr R (A...)>, which is a pointer to a function type, or null.
+inline const TFunctionType* FnPtrSignature(const TTypePtr& type) {
+    auto pointer = TMaybeType<TPointerType>(UnwrapNamedType(UnwrapReferenceType(type)));
+    return pointer
+        ? TMaybeType<TFunctionType>(pointer.Cast()->PointeeType).Cast()
+        : nullptr;
+}
+
 inline std::string TypeDiagnosticName(const TTypePtr& type);
 
 inline std::string GenericArgDiagnosticName(const TGenericArg& arg) {

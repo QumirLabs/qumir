@@ -737,7 +737,31 @@ TTask AnnotateCast(TCastExpr* cast, NSemantics::TNameResolver& context, NSemanti
     co_return TExprPtr(cast);
 }
 
+// (fnptr f): the address of one plain Qumir function, typed <fnptr R (A...)>.
+TTask AnnotateFnPtr(TUnaryExpr* unary, NSemantics::TNameResolver& context, NSemantics::TScopeId scopeId) {
+    auto ident = TMaybeNode<TIdentExpr>(unary->Operand).Cast();
+    auto symbol = ident ? context.Lookup(ident->Name, scopeId) : std::nullopt;
+    auto function = symbol
+        ? TMaybeNode<TFunDecl>(context.GetSymbolNode(NSemantics::TSymbolId{symbol->Id})).Cast()
+        : nullptr;
+    if (!function) {
+        co_return TError(unary->Location, "fnptr expects a function name");
+    }
+    if (!function->GenericParams.empty() || function->IsExternal() || !function->Body()
+        || IsFutureType(function->RetType) || context.LookupOverloads(ident->Name, scopeId).size() > 1)
+    {
+        co_return TError(unary->Location, "fnptr: '" + ident->Name
+            + "' must be a plain function, not a generic, overloaded, builtin, external or suspending one");
+    }
+    ident->Type = function->Type;
+    unary->Type = context.Types().MakePointer(function->Type);
+    co_return TExprPtr(unary);
+}
+
 TTask AnnotateUnary(TUnaryExpr* unary, NSemantics::TNameResolver& context, NSemantics::TScopeId scopeId) {
+    if (unary->Operator == "fnptr") {
+        co_return co_await AnnotateFnPtr(unary, context, scopeId);
+    }
     unary->Operand = co_await DoAnnotate(unary->Operand, context, scopeId);
     unary->Type = unary->Operand->Type;
     if (auto vector = TMaybeType<TVectorType>(UnwrapNamedType(UnwrapReferenceType(unary->Type))).Cast()) {
@@ -2970,6 +2994,9 @@ TTask AnnotateCall(TCallExpr* call, NSemantics::TNameResolver& context, NSemanti
         co_return TError(call->Location, "Нельзя вызвать выражение без типа (функция или процедура не определена или не имеет типа).");
     }
     auto maybeFunType = TMaybeType<TFunctionType>(call->Callee()->Type);
+    if (auto signature = FnPtrSignature(call->Callee()->Type)) {
+        maybeFunType = TMaybeType<TFunctionType>(signature);
+    }
     if (maybeFunType) {
         auto funT = maybeFunType.Cast();
         if (funT->ParamTypes.size() != call->Args().size()) {

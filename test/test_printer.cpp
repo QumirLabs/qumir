@@ -247,6 +247,14 @@ TEST(CoreParser, CanonicalizesXorCompatibilityAlias) {
     EXPECT_EQ(PrintAst(expr, MakeOptions()), "(^ a b)");
 }
 
+TEST(CoreParser, FnPtrRoundTrips) {
+    for (const char* source : {"(var f <fnptr i64 (i64 f64)>)", "(= f (fnptr add))"}) {
+        auto expr = Parse(source);
+        ASSERT_NE(expr, nullptr);
+        EXPECT_EQ(PrintAst(expr, MakeOptions()), source);
+    }
+}
+
 TEST(ParserCustomNodes, UnknownFormErrors) {
     std::istringstream in("(mystery a b c)");
     TTokenStream ts(in);

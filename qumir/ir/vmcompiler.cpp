@@ -118,10 +118,9 @@ EArgKind ArgKind(const TTypeTable& types, int typeId, int size) {
     return EArgKind::Word;
 }
 
-TParamLayout LayoutParams(const TTypeTable& types, const TFunction& function) {
+TParamLayout LayoutParams(const TTypeTable& types, const std::vector<int>& typeIds) {
     TParamLayout layout;
-    for (const auto& argLocal : function.ArgLocals) {
-        const int typeId = function.LocalTypes.at(argLocal.Idx);
+    for (const int typeId : typeIds) {
         const int size = (typeId >= 0)
             ? types.SizeInBytes(typeId)
             : 8;
@@ -141,6 +140,14 @@ TParamLayout LayoutParams(const TTypeTable& types, const TFunction& function) {
         layout.Alignment = std::max(layout.Alignment, alignment);
     }
     return layout;
+}
+
+TParamLayout LayoutParams(const TTypeTable& types, const TFunction& function) {
+    std::vector<int> typeIds;
+    for (const auto& argLocal : function.ArgLocals) {
+        typeIds.push_back(function.LocalTypes.at(argLocal.Idx));
+    }
+    return LayoutParams(types, typeIds);
 }
 
 // Copy format of a parameter register.
@@ -543,10 +550,17 @@ std::expected<void, TError> TVMCompiler::Prepare(const std::vector<TFunction*>& 
             if (!hadExec) {
                 added.push_back(current);
             }
-            // Await is compiled to Call too.
+            // Await is compiled to Call too; an indirect Call reaches only fnptr targets.
             for (const auto& instr : current->Exec->VMCode) {
-                if (instr.Op == EVMOp::Call) {
+                if (instr.Op == EVMOp::Call && instr.Operands[1].Type == TVMOperand::EType::Imm) {
                     pending.push_back(&Module.Functions[instr.Operands[1].Imm.Value]);
+                }
+            }
+            for (const auto& block : current->Blocks) {
+                for (const auto& instr : block.Instrs) {
+                    if (instr.Op == "fnptr"_op) {
+                        pending.push_back(&Module.Functions[Module.SymIdToFuncIdx.at(instr.Operands[0].Imm.Value)]);
+                    }
                 }
             }
         }
@@ -761,6 +775,11 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
         }
         return it->second;
     };
+    // An indirect call writes its arguments by the signature of the fnptr type.
+    auto signatureParams = [&](const TInstr& call) {
+        const int fnPtrType = OperandType(function, Module, call.Operands[0]);
+        return LayoutParams(Module.Types, Module.Types.GetFuncSig(Module.Types.UnderlyingType(fnPtrType)).Params);
+    };
     // Arguments of VM calls are written to the callee's parameter registers, which
     // start at the end of this function's registers; AllocateRegisters knows where.
     std::vector<std::pair<size_t, int>> outgoingArgs; // VM index, offset in the callee's window
@@ -776,6 +795,13 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
             }
             // Lowering emits the args right before their call; anything else would misattribute them.
             assert((next.Op == "call"_op || next.Op == "await"_op) && "arg must be followed by args and a call");
+            if (next.Op == "call"_op && next.Operands[0].Type == TOperand::EType::Tmp) {
+                const auto layout = signatureParams(next);
+                if (position >= layout.Offsets.size()) {
+                    throw std::runtime_error("too many arguments for an indirect call");
+                }
+                return std::pair{layout.Offsets[position], layout.TypeIds[position]};
+            }
             if (next.Operands[0].Type != TOperand::EType::Imm) {
                 return std::nullopt;
             }
@@ -1255,7 +1281,17 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                     out.Operands[0] = TTmp{-1}; // no dest
                 }
 
-                if (Module.SymIdToFuncIdx.contains(calleeId)) {
+                if (ins.Operands[0].Type == TOperand::EType::Tmp) {
+                    const auto layout = signatureParams(ins);
+                    if (pendingArgs != layout.Offsets.size()) {
+                        throw std::runtime_error("an indirect call expects " + std::to_string(layout.Offsets.size())
+                            + " arguments, got " + std::to_string(pendingArgs));
+                    }
+                    maxOutgoingBytes = std::max(maxOutgoingBytes, layout.Bytes);
+                    // The register holds the function index that fnptr produced.
+                    out.Operands[1] = ins.Operands[0].Tmp;
+                    out.Op = EVMOp::Call;
+                } else if (Module.SymIdToFuncIdx.contains(calleeId)) {
                     const int64_t calleeIdx = Module.SymIdToFuncIdx.at(calleeId);
                     assert(calleeIdx >=0 && calleeIdx < Module.Functions.size() && "Invalid callee idx");
                     const auto& calleeLayout = paramsOf(calleeIdx);
@@ -1301,6 +1337,13 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                         resume.Operands[1] = future;
                     }
                 }
+                break;
+            }
+            case "fnptr"_op: {
+                require(ins, 1, 1);
+                // A function pointer of the VM is the index of the function.
+                out.Op = EVMOp::Cmov;
+                out.Operands[1] = TImm{Module.SymIdToFuncIdx.at(ins.Operands[0].Imm.Value)};
                 break;
             }
             case "ret"_op: {
