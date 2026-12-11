@@ -909,7 +909,7 @@ std::vector<std::string> CollectCacheableSymbols(const NIR::TModule& module) {
         auto& callees = definedCallees[fn.SymId];
         for (const auto& block : fn.Blocks) {
             for (const auto& instr : block.Instrs) {
-                // A fnptr target must link into the same object as a callee.
+                // A fnptr target is referenced like a callee.
                 if ((instr.Op == "call"_op || instr.Op == "await"_op || instr.Op == "fnptr"_op)
                     && instr.OperandCount >= 1
                     && instr.Operands[0].Type == TOperand::EType::Imm) {
