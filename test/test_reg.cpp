@@ -31,6 +31,9 @@
 
 #include <qumir/codegen/llvm/llvm_initializer.h>
 #include <qumir/runner/runner_llvm.h>
+#ifdef QUMIR_ENABLE_TPDE
+#include <qumir/codegen/tpde/tpde_backend.h>
+#endif
 #include <qumir/runner/runner_ir.h>
 #include <qumir/frontend/compose.h>
 #include <qumir/frontend/source_module_loader.h>
@@ -479,11 +482,20 @@ void CheckExecGoldens(
 enum class EExecBackend {
     IR,
     LLVM,
+    TPDE,
 };
 
 bool IsExecDisabled(const std::string& code) {
     auto header = code.substr(0, code.find('\n'));
     return header.find("disable_exec") != std::string::npos;
+}
+
+std::unique_ptr<NCodeGen::ICodegenBackend> MakeTpdeBackend() {
+#ifdef QUMIR_ENABLE_TPDE
+    return std::make_unique<NCodeGen::TTpdeBackend>();
+#else
+    return nullptr;
+#endif
 }
 
 std::pair<std::string, std::string> RunExec(
@@ -535,7 +547,7 @@ std::pair<std::string, std::string> RunExec(
             .OptLevel = optLevel,
             .Prelude = corePrelude,
             .ModuleSearchPaths = modulePaths,
-        });
+        }, backend == EExecBackend::TPDE ? MakeTpdeBackend() : nullptr);
         res = runner.Run(input);
     }
     return {ResultString(res), out.str()};
@@ -642,6 +654,13 @@ TEST_P(RegExec, ExecLLVMOPT) {
     CheckExecCase(src, GetParam().base, false, EExecBackend::LLVM, 3, "LLVM OPT RUN");
 }
 
+#ifdef QUMIR_ENABLE_TPDE
+TEST_P(RegExec, ExecTPDE) {
+    const fs::path src = fs::path(CasesDir / GetParam().base).replace_extension(".kum");
+    CheckExecCase(src, GetParam().base, false, EExecBackend::TPDE, 0, "TPDE RUN");
+}
+#endif
+
 TEST_P(RegExec, CoreExec) {
     const fs::path src = fs::path(CasesDir / GetParam().base).replace_extension(".kum");
     const fs::path stdin = fs::path(CasesDir / GetParam().base).replace_extension(".stdin");
@@ -734,6 +753,14 @@ TEST_P(RegCoreLang, ExecLLVMOPT) {
     const fs::path src = fs::path(CasesDir / relBase).replace_extension(".oz");
     CheckExecCase(src, relBase, true, EExecBackend::LLVM, 3, "CORE LLVM OPT RUN");
 }
+
+#ifdef QUMIR_ENABLE_TPDE
+TEST_P(RegCoreLang, ExecTPDE) {
+    const fs::path relBase = fs::path("corelang") / GetParam().base;
+    const fs::path src = fs::path(CasesDir / relBase).replace_extension(".oz");
+    CheckExecCase(src, relBase, true, EExecBackend::TPDE, 0, "CORE TPDE RUN");
+}
+#endif
 
 INSTANTIATE_TEST_SUITE_P(
     RegProgAst,
