@@ -1,0 +1,1 @@
+Error: runtime error: Runtime assertion failed: call through a null fnptr

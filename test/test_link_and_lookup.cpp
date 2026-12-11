@@ -58,24 +58,27 @@ TEST(LinkAndLookup, CallsThroughFnPtrAcrossObjects) {
             (block
               (return (+ (call f x) 1)))))
     )", "lib_apply", 3);
-    auto query = CompileObject(R"(
-        (block
-          (fun lib_apply ((var f <fnptr i64 (i64)>) (var x i64)) -> i64 (attrs extern)
-            (block))
-          (fun run () -> i64
+    for (int optLevel : {0, 3}) {
+        SCOPED_TRACE(optLevel);
+        auto query = CompileObject(R"(
             (block
-              (return (call lib_apply (fnptr twice) 20))))
-          (fun twice ((var x i64)) -> i64
-            (block
-              (return (* x 2)))))
-    )", "run", 0);
+              (fun lib_apply ((var f <fnptr i64 (i64)>) (var x i64)) -> i64 (attrs extern)
+                (block))
+              (fun run () -> i64
+                (block
+                  (return (call lib_apply (fnptr twice) 20))))
+              (fun twice ((var x i64)) -> i64
+                (block
+                  (return (* x 2)))))
+        )", "run", optLevel);
 
-    std::string err;
-    NCodeGen::TLlvmRunner jit;
-    auto linked = jit.LinkAndLookup({}, {library, query}, nullptr, /*nativeCode=*/true, {"run"}, &err);
-    ASSERT_EQ(linked.Entries.size(), 1u) << err;
-    auto* run = reinterpret_cast<int64_t (*)()>(linked.Entries["run"]);
-    EXPECT_EQ(run(), 41);
+        std::string err;
+        NCodeGen::TLlvmRunner jit;
+        auto linked = jit.LinkAndLookup({}, {library, query}, nullptr, /*nativeCode=*/true, {"run"}, &err);
+        ASSERT_EQ(linked.Entries.size(), 1u) << err;
+        auto* run = reinterpret_cast<int64_t (*)()>(linked.Entries["run"]);
+        EXPECT_EQ(run(), 41);
+    }
 }
 
 int main(int argc, char** argv) {

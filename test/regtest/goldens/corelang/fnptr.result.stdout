@@ -3,3 +3,5 @@
 11 20
 6
 show 7
+42
+fnptr field is pointer-sized

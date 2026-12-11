@@ -1805,8 +1805,15 @@ void TLLVMCodeGen::EnsureVectorIndices(llvm::Value* indices, unsigned count) {
     if (valid->getType()->isVectorTy()) {
         valid = irb->CreateAndReduce(valid);
     }
-    auto* success = llvm::BasicBlock::Create(ctx, "index.ok", CurFun->LFun);
-    auto* failure = llvm::BasicBlock::Create(ctx, "index.fail", CurFun->LFun);
+    Ensure(valid, "Vector index out of bounds");
+}
+
+// Fails through the runtime's __ensure, which does not return, unless `valid`.
+void TLLVMCodeGen::Ensure(llvm::Value* valid, const char* message) {
+    auto* irb = static_cast<llvm::IRBuilder<>*>(BuilderBase.get());
+    auto& ctx = irb->getContext();
+    auto* success = llvm::BasicBlock::Create(ctx, "ensure.ok", CurFun->LFun);
+    auto* failure = llvm::BasicBlock::Create(ctx, "ensure.fail", CurFun->LFun);
     irb->CreateCondBr(valid, success, failure);
 
     irb->SetInsertPoint(failure);
@@ -1814,7 +1821,7 @@ void TLLVMCodeGen::EnsureVectorIndices(llvm::Value* indices, unsigned count) {
         llvm::FunctionType::get(llvm::Type::getVoidTy(ctx),
             {llvm::Type::getInt1Ty(ctx), llvm::PointerType::get(ctx, 0)}, false));
     auto* error = irb->CreateCall(ensure, {llvm::ConstantInt::getFalse(ctx),
-        irb->CreateGlobalString("Vector index out of bounds")});
+        irb->CreateGlobalString(message)});
     error->addFnAttr(llvm::Attribute::NoReturn);
     irb->CreateUnreachable();
 
@@ -2470,7 +2477,10 @@ llvm::Value* TLLVMCodeGen::LowerInstr(const NIR::TInstr& instr, NIR::TModule& mo
                     paramTys.push_back(GetTypeById(pid, module.Types, ctx));
                 }
                 auto* fty = llvm::FunctionType::get(GetTypeById(sig.Result, module.Types, ctx), paramTys, /*isVarArg=*/false);
-                callee = llvm::FunctionCallee(fty, GetOp(instr.Operands[0], module));
+                auto* target = GetOp(instr.Operands[0], module);
+                // A call through null is UB that the optimizer exploits; fail as the VM does.
+                Ensure(irb->CreateIsNotNull(target), "call through a null fnptr");
+                callee = llvm::FunctionCallee(fty, target);
             } else if (auto it = SymIdToLFun.find(calleeSymId); it != SymIdToLFun.end()) {
                 // internal function
                 callee = it->second;

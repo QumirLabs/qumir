@@ -1288,7 +1288,7 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                             + " arguments, got " + std::to_string(pendingArgs));
                     }
                     maxOutgoingBytes = std::max(maxOutgoingBytes, layout.Bytes);
-                    // The register holds the function index that fnptr produced.
+                    // The register holds the fnptr; eval checks it for null.
                     out.Operands[1] = ins.Operands[0].Tmp;
                     out.Op = EVMOp::Call;
                 } else if (Module.SymIdToFuncIdx.contains(calleeId)) {
@@ -1341,9 +1341,9 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
             }
             case "fnptr"_op: {
                 require(ins, 1, 1);
-                // A function pointer of the VM is the index of the function.
+                // A VM fnptr is the function index + 1, so that 0 is null.
                 out.Op = EVMOp::Cmov;
-                out.Operands[1] = TImm{Module.SymIdToFuncIdx.at(ins.Operands[0].Imm.Value)};
+                out.Operands[1] = TImm{Module.SymIdToFuncIdx.at(ins.Operands[0].Imm.Value) + 1};
                 break;
             }
             case "ret"_op: {

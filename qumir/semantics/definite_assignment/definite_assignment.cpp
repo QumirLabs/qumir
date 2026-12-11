@@ -169,7 +169,8 @@ TDefiniteAssignmentChecker::CheckExpr(
         }
         return state;
     }
-    if (auto maybeCall = TMaybeNode<TCallExpr>(expr)) {
+    // A call through a fnptr reads its callee and arguments like the children below.
+    if (auto maybeCall = TMaybeNode<TCallExpr>(expr); maybeCall && !FnPtrSignature(maybeCall.Cast()->Callee()->Type)) {
         return CheckCall(*maybeCall.Cast(), scopeId, inAssigned);
     }
 

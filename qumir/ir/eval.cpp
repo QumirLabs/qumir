@@ -1440,10 +1440,14 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
             break;
         }
         case EVMOp::Call: {
-            // An indirect call reads the function index from a register.
-            const int64_t calleeId = ReadOperand(regs, instr.Operands[1]);
-
-            assert(calleeId >=0 && calleeId < Module.Functions.size() && "Invalid callee id");
+            // An indirect call reads a fnptr, the function index + 1 (0 is null), from a register.
+            const int64_t calleeId = instr.Operands[1].Type == TVMOperand::EType::Imm
+                ? instr.Operands[1].Imm.Value
+                : ReadOperand(regs, instr.Operands[1]) - 1;
+            if (calleeId < 0 || calleeId >= static_cast<int64_t>(Module.Functions.size())) {
+                // The text of the __ensure that LLVM code fails with.
+                throw std::runtime_error("Runtime assertion failed: call through a null fnptr");
+            }
             TFunction* calleeFn = Module.Functions.data() + calleeId;
 
             if (!calleeFn->Exec) {

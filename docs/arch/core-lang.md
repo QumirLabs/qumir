@@ -659,7 +659,8 @@ parameters, fields, and storage reached through `<ptr T>`. It is
 `<ptr <fun ...>>` underneath, so it converts implicitly to `<ptr void>` and
 by explicit `cast` to integers and other pointers. The target must be one
 plain Qumir function: not overloaded, generic, suspending, or `extern`. A
-fnptr captures no environment; there are no closures.
+fnptr captures no environment; there are no closures. Calling a null fnptr
+fails at run time.
 
 On native targets a fnptr is the machine address of the function, so objects
 compiled separately and linked into one process can call each other through
