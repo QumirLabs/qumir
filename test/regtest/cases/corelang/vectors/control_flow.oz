@@ -1,3 +1,4 @@
+; disable_tpde
 (block
   (use vector)
   (fun choose ((var v <ref <vec i64 2>>) (var left bool)) -> i64

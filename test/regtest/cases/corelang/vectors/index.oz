@@ -1,3 +1,4 @@
+; disable_tpde
 (block
   (fun <main> ()
     (block

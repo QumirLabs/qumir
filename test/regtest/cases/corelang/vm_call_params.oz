@@ -1,4 +1,4 @@
-; Parameters live in the callee's registers: assigned, address-taken, struct, wide and vector ones.
+; Parameters live in the callee's registers: assigned, address-taken, struct, wide and vector ones. disable_tpde
 (block
   (use vector)
   (type pair <struct (a i64) (b i64)>)
