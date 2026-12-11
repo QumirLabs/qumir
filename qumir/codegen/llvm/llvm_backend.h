@@ -13,6 +13,8 @@ struct TLLVMBackendOptions {
     std::string TargetTriple;
     bool NativeCode = false;
     int OptLevel = 0; // 0-3
+    // As TLLVMCodeGenOptions::Exports; must outlive the backend.
+    const std::unordered_set<std::string>* Exports = nullptr;
     // EmitObject() prints the LLVM IR and the assembly to stderr (qumiri).
     bool PrintLlvm = false;
     bool PrintAsm = false;

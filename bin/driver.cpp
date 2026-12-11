@@ -26,6 +26,7 @@
 #include <sstream>
 #include <string>
 #include <filesystem>
+#include <unordered_set>
 
 #include <sys/wait.h>
 #include <thread>
@@ -233,7 +234,22 @@ int GenerateIr(const std::string& inputFile, const std::string& outputFile, int 
     return 0;
 }
 
-int GenerateLlvm(const std::string& inputFile, const std::string& outputFile, int optLevel, bool coreInput, bool verbose, const TModuleConfig& moduleConfig, NIR::TDebugOptions debugOptions, int targetBits) {
+// --export lists every external symbol of the object: `used` definitions, which
+// kernel modules keep external for wasm-ld libcalls such as __multi3, become internal too.
+// A name the module does not define is an error, not an object without it.
+bool ExportOnly(NIR::TModule& module, const std::unordered_set<std::string>& exports) {
+    auto missing = exports;
+    for (auto& function : module.Functions) {
+        function.Used = false;
+        missing.erase(function.Name);
+    }
+    for (const auto& name : missing) {
+        std::cerr << "--export: no function " << name << " in the module\n";
+    }
+    return missing.empty();
+}
+
+int GenerateLlvm(const std::string& inputFile, const std::string& outputFile, int optLevel, bool coreInput, bool verbose, const TModuleConfig& moduleConfig, NIR::TDebugOptions debugOptions, int targetBits, const std::unordered_set<std::string>& exports) {
     if (verbose) {
         std::cerr << "Generating LLVM IR from " << inputFile << " to " << outputFile << "\n";
     }
@@ -252,6 +268,12 @@ int GenerateLlvm(const std::string& inputFile, const std::string& outputFile, in
     auto& module = frontend.GetModule();
 
     NCodeGen::TLLVMCodeGenOptions cgOptions;
+    if (!exports.empty()) {
+        if (!ExportOnly(module, exports)) {
+            return 1;
+        }
+        cgOptions.Exports = &exports;
+    }
     if (targetBits != 0) {
         cgOptions.TargetTriple = targetBits == 32
             ? "wasm32-unknown-unknown"
@@ -386,7 +408,7 @@ void GenerateObjFromAsm(const std::string& asmCode, std::ostream& objOut) {
 #endif
 
 // A null backend means the LLVM one.
-int Generate(const std::string& inputFile, const std::string& outputFile, bool compileOnly, bool generateAsm, int optLevel, int wasmBits, bool coreInput, bool verbose, const TModuleConfig& moduleConfig, NIR::TDebugOptions debugOptions, std::unique_ptr<NCodeGen::ICodegenBackend> backend) {
+int Generate(const std::string& inputFile, const std::string& outputFile, bool compileOnly, bool generateAsm, int optLevel, int wasmBits, bool coreInput, bool verbose, const TModuleConfig& moduleConfig, NIR::TDebugOptions debugOptions, std::unique_ptr<NCodeGen::ICodegenBackend> backend, const std::unordered_set<std::string>& exports) {
     if (verbose) {
         std::cerr << "Compiling " << inputFile << " to " << outputFile << "\n";
     }
@@ -415,6 +437,12 @@ int Generate(const std::string& inputFile, const std::string& outputFile, bool c
     NCodeGen::TLLVMBackendOptions backendOptions{
         .OptLevel = effectiveOptLevel,
     };
+    if (!exports.empty()) {
+        if (!ExportOnly(module, exports)) {
+            return 1;
+        }
+        backendOptions.Exports = &exports;
+    }
     if (wasmBits == 32) {
         backendOptions.TargetTriple = "wasm32-unknown-unknown";
     } else if (wasmBits == 64) {
@@ -499,6 +527,7 @@ int main(int argc, char** argv) {
 #endif
     NIR::TDebugOptions debugOptions;
     TModuleConfig moduleConfig;
+    std::unordered_set<std::string> exports;
     for (int i = 1; i < argc; ++i) {
         if (!std::strcmp(argv[i], "-c")) {
             compileOnly = true;
@@ -533,6 +562,7 @@ int main(int argc, char** argv) {
                          "  --core        Parse input as core language\n"
                          "  --module-path <dir>  Add a search directory for .oz modules (repeatable)\n"
                          "  --module <file.oz>   Register an explicit .oz module (repeatable)\n"
+                         "  --export <name>      Keep only the named functions external in a native object (repeatable)\n"
                          "  -S            Generate assembly only (no linking), implies -c\n"
                          "  -O <level>    Optimization level (0-3), default 0\n"
                          "  -O0           Optimization level 0 (no optimizations)\n"
@@ -596,6 +626,13 @@ int main(int argc, char** argv) {
                 std::cerr << "--module requires a file argument\n";
                 return 1;
             }
+        } else if (!std::strcmp(argv[i], "--export")) {
+            if (i + 1 < argc) {
+                exports.insert(argv[++i]);
+            } else {
+                std::cerr << "--export requires a function name\n";
+                return 1;
+            }
         } else if (!std::strcmp(argv[i], "--verbose")) {
             verbose = true;
 #ifdef QUMIR_ENABLE_TPDE
@@ -624,6 +661,10 @@ int main(int argc, char** argv) {
         backend = std::make_unique<NCodeGen::TTpdeBackend>();
     }
 #endif
+    if (!exports.empty() && (wasmBits != 0 || backend || !(compileOnly || generateLlvm))) {
+        std::cerr << "--export: native LLVM objects only (-c, -S or --llvm)\n";
+        return 1;
+    }
 
     debugOptions.EmitDebugInfo = debugOptions.EmitDebugInfo && optLevel == 0;
     if (debugOptions.EmitDebugPoints && (optLevel != 0 || (!generateIr && !generateLlvm && wasmBits != 32))) {
@@ -656,7 +697,7 @@ int main(int argc, char** argv) {
         if (outputFile.empty()) {
             outputFile = OutputFilename(inputFile, ".ll");
         }
-        return GenerateLlvm(inputFile, outputFile, optLevel, coreInput, verbose, moduleConfig, debugOptions, wasmBits);
+        return GenerateLlvm(inputFile, outputFile, optLevel, coreInput, verbose, moduleConfig, debugOptions, wasmBits, exports);
     }
 
     if (!compileOnly && outputFile.empty()) {
@@ -672,5 +713,5 @@ int main(int argc, char** argv) {
             : outputFile;
     }
 
-    return Generate(inputFile, finalOutput, compileOnly, generateAsm, optLevel, wasmBits, coreInput, verbose, moduleConfig, debugOptions, std::move(backend));
+    return Generate(inputFile, finalOutput, compileOnly, generateAsm, optLevel, wasmBits, coreInput, verbose, moduleConfig, debugOptions, std::move(backend), exports);
 }

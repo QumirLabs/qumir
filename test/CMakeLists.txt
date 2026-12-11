@@ -65,6 +65,16 @@ ut(test_link_and_lookup test_link_and_lookup.cpp)
 ut(test_cached_compile test_cached_compile.cpp)
 ut(test_cacheable_mangle test_cacheable_mangle.cpp)
 
+add_test(
+    NAME test_qumirc_export
+    COMMAND ${CMAKE_COMMAND}
+        -DQUMIRC=$<TARGET_FILE:qumirc>
+        -DNM=${CMAKE_NM}
+        -DSOURCE=${CMAKE_SOURCE_DIR}/test/qumirc/export.oz
+        -DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}
+        -P ${CMAKE_SOURCE_DIR}/test/qumirc/export.cmake
+)
+
 # JavaScript execution tests (Node.js required)
 find_program(QUMIR_NODE_EXECUTABLE node)
 if(QUMIR_NODE_EXECUTABLE)
