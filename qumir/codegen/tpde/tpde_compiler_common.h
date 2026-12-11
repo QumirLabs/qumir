@@ -124,6 +124,7 @@ struct TCompilerCommon
     std::vector<SymRef> SlotSyms;
     SymRef MemsetSym;
     SymRef MemcpySym;
+    SymRef NullFnPtrText;
     // Compiler runtime functions, added on first use.
     std::unordered_map<std::string_view, SymRef> LibSyms;
     // Op of the first instruction that codegen gave up on.
@@ -222,6 +223,10 @@ struct TCompilerCommon
         }
         MemsetSym = this->assembler.sym_add_undef("memset", tpde::Assembler::SymBinding::GLOBAL);
         MemcpySym = this->assembler.sym_add_undef("memcpy", tpde::Assembler::SymBinding::GLOBAL);
+        static constexpr char nullFnPtr[] = "call through a null fnptr";
+        NullFnPtrText = this->assembler.sym_def_data(rodata, "",
+            std::span(reinterpret_cast<const u8*>(nullFnPtr), sizeof(nullFnPtr)), 1,
+            tpde::Assembler::SymBinding::LOCAL);
         LibSyms.clear();
         if (Ir->Link) {
             AddStructor(Module.ModuleConstructorFunctionId, /*init=*/true);
@@ -913,6 +918,13 @@ struct TCompilerCommon
             sym = this->assembler.sym_add_undef(name, tpde::Assembler::SymBinding::GLOBAL);
         }
         return sym;
+    }
+
+    // __ensure that the module imports for asserts, so that it has one undefined symbol of the name.
+    SymRef EnsureSym() {
+        const auto& names = Info.ExternalLinkNames;
+        auto it = std::ranges::find(names, "__ensure");
+        return it != names.end() ? this->func_syms[Ir->NFunc + (it - names.begin())] : LibSym("__ensure");
     }
 
     // x / 0 == 0, x % 0 == 0, MIN / -1 == MIN and MIN % -1 == 0, as in the LLVM
@@ -1799,6 +1811,12 @@ struct TCompilerCommon
         }
         if (indirect) {
             ValueRef target = this->val_ref(rec.Pos[0]);
+            {
+                // A call through null fails through __ensure as in LLVM code, not with SIGSEGV.
+                // Unowned: the call below reads the target again.
+                auto check = target.part_unowned(0);
+                D().EnsureNonZero(check.load_to_reg(), EnsureSym(), NullFnPtrText);
+            }
             cb.call(target.part(0));
         } else {
             cb.call(this->func_syms[funcIdx]);

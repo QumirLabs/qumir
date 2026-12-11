@@ -76,6 +76,18 @@ struct TCompilerA64
         ASMNC(ADDxi, dst, dst, 0);
     }
 
+    // Calls ensure(false, message) when reg is zero. ensure does not return, so the
+    // call clobbers argument registers and leaves the register allocator untouched.
+    void EnsureNonZero(AsmReg reg, SymRef ensure, SymRef message) {
+        auto skip = this->text_writer.label_create();
+        this->generate_raw_jump(Jump(Jump::Cbnz, reg, false), skip);
+        this->materialize_constant(u64(0), TConfig::GP_BANK, 4, AsmReg{AsmReg::R0});
+        SymAddress(AsmReg{AsmReg::R1}, message);
+        ASM(BL, 0);
+        this->reloc_text(ensure, tpde::elf::R_AARCH64_CALL26, this->text_writer.offset() - 4);
+        this->label_place(skip);
+    }
+
     // Copies `size` bytes from [src] to [dst].
     void CopyMemory(ValuePartRef&& dst, ValuePartRef&& src, u32 size) {
         if (size > InlineMemoryBytes) {

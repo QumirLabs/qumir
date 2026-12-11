@@ -114,6 +114,20 @@ struct TCompilerX64
         this->reloc_text(sym, tpde::elf::R_X86_64_PC32, this->text_writer.offset() - 4, -4);
     }
 
+    // Calls ensure(false, message) when reg is zero. ensure does not return, so the
+    // call clobbers argument registers and leaves the register allocator untouched.
+    void EnsureNonZero(AsmReg reg, SymRef ensure, SymRef message) {
+        auto skip = this->text_writer.label_create();
+        ASM(TEST64rr, reg, reg);
+        this->generate_raw_jump(Jump::jne, skip);
+        ASM(XOR32rr, AsmReg{AsmReg::DI}, AsmReg{AsmReg::DI});
+        SymAddress(AsmReg{AsmReg::SI}, message);
+        this->text_writer.ensure_space(16);
+        ASM(CALL, this->text_writer.cur_ptr() + 5);
+        this->reloc_text(ensure, tpde::elf::R_X86_64_PLT32, this->text_writer.offset() - 4, -4);
+        this->label_place(skip);
+    }
+
     // Memory at base + off; GP registers move whole or partial integers, XMM
     // registers 4 or 8 bytes.
 
