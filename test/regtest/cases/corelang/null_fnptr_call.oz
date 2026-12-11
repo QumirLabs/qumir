@@ -1,3 +1,4 @@
+; disable_jsexec: test_exec.js has no runtime error goldens.
 (block
   (fun <main> ()
     (block
