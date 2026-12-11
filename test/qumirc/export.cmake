@@ -1,5 +1,6 @@
 # qumirc --export: the object keeps only the named functions global, `used` ones
-# and generic instances included. Runs qumirc on SOURCE and nm on the objects.
+# and generic instances included; an unknown name and a wasm target are errors.
+# Runs qumirc on SOURCE and nm on the objects.
 
 function(global_symbols object out)
     execute_process(COMMAND ${NM} -g ${object} OUTPUT_VARIABLE listing RESULT_VARIABLE rc)
@@ -27,6 +28,18 @@ function(compile object)
         message(FATAL_ERROR "qumirc ${ARGN} failed")
     endif()
 endfunction()
+
+function(expect_error)
+    execute_process(
+        COMMAND ${QUMIRC} --core -c -O3 ${ARGN} ${SOURCE} -o ${OUTPUT_DIR}/error.o
+        RESULT_VARIABLE rc ERROR_VARIABLE stderr)
+    if(rc EQUAL 0 OR NOT stderr MATCHES "--export: ")
+        message(FATAL_ERROR "qumirc ${ARGN} must fail with an --export error, got ${rc}: ${stderr}")
+    endif()
+endfunction()
+
+expect_error(--export entry --export missing)
+expect_error(--export entry --wasm32)
 
 compile(${OUTPUT_DIR}/all.o)
 global_symbols(${OUTPUT_DIR}/all.o all)

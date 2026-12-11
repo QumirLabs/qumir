@@ -236,10 +236,17 @@ int GenerateIr(const std::string& inputFile, const std::string& outputFile, int 
 
 // --export lists every external symbol of the object: `used` definitions, which
 // kernel modules keep external for wasm-ld libcalls such as __multi3, become internal too.
-void ExportOnly(NIR::TModule& module) {
+// A name the module does not define is an error, not an object without it.
+bool ExportOnly(NIR::TModule& module, const std::unordered_set<std::string>& exports) {
+    auto missing = exports;
     for (auto& function : module.Functions) {
         function.Used = false;
+        missing.erase(function.Name);
     }
+    for (const auto& name : missing) {
+        std::cerr << "--export: no function " << name << " in the module\n";
+    }
+    return missing.empty();
 }
 
 int GenerateLlvm(const std::string& inputFile, const std::string& outputFile, int optLevel, bool coreInput, bool verbose, const TModuleConfig& moduleConfig, NIR::TDebugOptions debugOptions, int targetBits, const std::unordered_set<std::string>& exports) {
@@ -262,7 +269,9 @@ int GenerateLlvm(const std::string& inputFile, const std::string& outputFile, in
 
     NCodeGen::TLLVMCodeGenOptions cgOptions;
     if (!exports.empty()) {
-        ExportOnly(module);
+        if (!ExportOnly(module, exports)) {
+            return 1;
+        }
         cgOptions.Exports = &exports;
     }
     if (targetBits != 0) {
@@ -429,7 +438,9 @@ int Generate(const std::string& inputFile, const std::string& outputFile, bool c
         .OptLevel = effectiveOptLevel,
     };
     if (!exports.empty()) {
-        ExportOnly(module);
+        if (!ExportOnly(module, exports)) {
+            return 1;
+        }
         backendOptions.Exports = &exports;
     }
     if (wasmBits == 32) {
