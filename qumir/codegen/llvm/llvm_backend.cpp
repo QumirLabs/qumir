@@ -19,6 +19,7 @@ std::expected<std::string, TError> TLLVMBackend::EmitObject(NIR::TModule& module
         TLLVMCodeGen cg({
             .NativeCode = Options_.NativeCode,
             .TargetTriple = Options_.TargetTriple,
+            .Exports = Options_.Exports,
         });
         auto artifacts = cg.Emit(module, Options_.OptLevel);
 
@@ -61,6 +62,7 @@ std::expected<std::string, TError> TLLVMBackend::EmitAsm(NIR::TModule& module) {
         TLLVMCodeGen cg({
             .NativeCode = Options_.NativeCode,
             .TargetTriple = Options_.TargetTriple,
+            .Exports = Options_.Exports,
         });
         auto artifacts = cg.Emit(module, Options_.OptLevel);
         std::ostringstream text;
