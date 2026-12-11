@@ -576,6 +576,10 @@ void CheckExecCase(
     }
 
     auto [got, stdoutText] = RunExec(code, stdin, coreInput, backend, optLevel, src.parent_path());
+    // TPDE rejects the constructs it does not implement (coroutines, dynamic vector indices) up front.
+    if (backend == EExecBackend::TPDE && got.starts_with("Error: tpde: unsupported")) {
+        GTEST_SKIP() << got;
+    }
     CheckExecGoldens(src, golden, goldenStdOut, got, stdoutText, label);
 }
 
