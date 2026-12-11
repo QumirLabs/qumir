@@ -32,7 +32,8 @@ void Pipeline(TFunction& function, TModule& module) {
             for (int i = 1; i < (int)block.Instrs.size(); ++i) {
                 auto& instr = block.Instrs[i];
                 auto& prevInstr = block.Instrs[i-1];
-                if (instr.Op == "call"_op && instr.Operands[0].Imm.Value == strDtor->SymId
+                if (instr.Op == "call"_op && instr.Operands[0].Type == TOperand::EType::Imm
+                    && instr.Operands[0].Imm.Value == strDtor->SymId
                     && prevInstr.Op == "arg"_op
                     && prevInstr.Operands[0].Type == TOperand::EType::Imm
                     && prevInstr.Operands[0].Imm.Value == 0)

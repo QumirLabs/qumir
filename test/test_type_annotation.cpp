@@ -282,6 +282,25 @@ TEST(VectorTypeAnnotation, RejectsInvalidConstruction) {
     }
 }
 
+TEST(FnPtrTypeAnnotation, FunctionNameIsNotAValue) {
+    const std::string declarations =
+        "(type Slot <struct (op <fnptr i64 (i64 i64)>)>)"
+        "(fun add ((var a i64) (var b i64)) -> i64 (block (return (+ a b))))"
+        "(fun take ((var f <fnptr i64 (i64 i64)>)) -> void (block))";
+    for (const std::string use : {
+        "(var f = add)",
+        "(call take add)",
+        "(fun get () -> <fnptr i64 (i64 i64)> (block (return add)))",
+        "(var s = (: (struct ((op add))) Slot))",
+    }) {
+        SCOPED_TRACE(use);
+        auto result = Annotate("(block " + declarations + use + ")");
+        ASSERT_FALSE(result);
+        EXPECT_NE(result.error().ToString().find("'add' is a function, not a value"), std::string::npos)
+            << result.error().ToString();
+    }
+}
+
 TEST(VectorTypeAnnotation, AcceptsSupportedSizes) {
     for (int size : {2, 4, 8, 16, 32}) {
         SCOPED_TRACE(size);

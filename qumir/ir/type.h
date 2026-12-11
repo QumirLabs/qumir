@@ -77,6 +77,7 @@ public:
     EKind GetKind(int typeId) const;
     int UnderlyingType(int typeId) const; // for Ptr, Func, Struct, Vec
     const std::vector<int>& GetStructFields(int typeId) const;
+    const TFuncSig& GetFuncSig(int typeId) const;
     // Size of the type payload in bytes. Stack frames may add their own alignment.
     int SizeInBytes(int typeId) const;
     int AlignInBytes(int typeId) const;

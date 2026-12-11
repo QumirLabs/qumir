@@ -62,7 +62,7 @@ bool IsValueImm(const TInstr& instr, int pos) {
     if (instr.Operands[pos].Type != TOperand::EType::Imm) {
         return false;
     }
-    return !(instr.Op == "call"_op && pos == 0) && instr.Op != "salloc"_op;
+    return !((instr.Op == "call"_op || instr.Op == "fnptr"_op) && pos == 0) && instr.Op != "salloc"_op;
 }
 
 TModuleInfo::TModuleInfo(TModule& module)

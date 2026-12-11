@@ -909,7 +909,8 @@ std::vector<std::string> CollectCacheableSymbols(const NIR::TModule& module) {
         auto& callees = definedCallees[fn.SymId];
         for (const auto& block : fn.Blocks) {
             for (const auto& instr : block.Instrs) {
-                if ((instr.Op == "call"_op || instr.Op == "await"_op)
+                // A fnptr target is referenced like a callee.
+                if ((instr.Op == "call"_op || instr.Op == "await"_op || instr.Op == "fnptr"_op)
                     && instr.OperandCount >= 1
                     && instr.Operands[0].Type == TOperand::EType::Imm) {
                     int callee = static_cast<int>(instr.Operands[0].Imm.Value);
@@ -1034,6 +1035,11 @@ std::unique_ptr<ILLVMModuleArtifacts> TLLVMCodeGen::Emit(TModule& module, int op
             throw std::runtime_error("function already declared");
         }
         MarkPointerArgsNoAlias(lfun);
+        // wasm-ld links one module. A PIC call through a fnptr that folds to a
+        // non-dso_local function becomes a direct call with a GOT relocation.
+        if (ModuleAbiArch(*LModule) == EAbiArch::Wasm) {
+            lfun->setDSOLocal(true);
+        }
         if (
             (module.DebugOptions.EmitDebugPoints && !f.Name.starts_with("__qumir_debug_"))
             || f.Name.find("__repl") == 0)
@@ -1799,8 +1805,15 @@ void TLLVMCodeGen::EnsureVectorIndices(llvm::Value* indices, unsigned count) {
     if (valid->getType()->isVectorTy()) {
         valid = irb->CreateAndReduce(valid);
     }
-    auto* success = llvm::BasicBlock::Create(ctx, "index.ok", CurFun->LFun);
-    auto* failure = llvm::BasicBlock::Create(ctx, "index.fail", CurFun->LFun);
+    Ensure(valid, "Vector index out of bounds");
+}
+
+// Fails through the runtime's __ensure, which does not return, unless `valid`.
+void TLLVMCodeGen::Ensure(llvm::Value* valid, const char* message) {
+    auto* irb = static_cast<llvm::IRBuilder<>*>(BuilderBase.get());
+    auto& ctx = irb->getContext();
+    auto* success = llvm::BasicBlock::Create(ctx, "ensure.ok", CurFun->LFun);
+    auto* failure = llvm::BasicBlock::Create(ctx, "ensure.fail", CurFun->LFun);
     irb->CreateCondBr(valid, success, failure);
 
     irb->SetInsertPoint(failure);
@@ -1808,7 +1821,7 @@ void TLLVMCodeGen::EnsureVectorIndices(llvm::Value* indices, unsigned count) {
         llvm::FunctionType::get(llvm::Type::getVoidTy(ctx),
             {llvm::Type::getInt1Ty(ctx), llvm::PointerType::get(ctx, 0)}, false));
     auto* error = irb->CreateCall(ensure, {llvm::ConstantInt::getFalse(ctx),
-        irb->CreateGlobalString("Vector index out of bounds")});
+        irb->CreateGlobalString(message)});
     error->addFnAttr(llvm::Attribute::NoReturn);
     irb->CreateUnreachable();
 
@@ -2443,14 +2456,32 @@ llvm::Value* TLLVMCodeGen::LowerInstr(const NIR::TInstr& instr, NIR::TModule& mo
         }
         case "await"_op:
             throw std::runtime_error("await reached regular LLVM codegen before coroutine lowering is implemented: " + formatInstr());
+        case "fnptr"_op: {
+            return storeTmp(SymIdToLFun.at(static_cast<int>(instr.Operands[0].Imm.Value)));
+        }
         case "call"_op: {
-            // IR: call has optional Dest (required only for non-void) and one operand: Imm(symId)
+            // IR: call has optional Dest (required only for non-void) and one operand:
+            // Imm(symId), or a fnptr value for an indirect call.
             if (operandCount < 1) throw std::runtime_error("call needs callee operand");
-            if (instr.Operands[0].Type != TOperand::EType::Imm) throw std::runtime_error("call callee must be Imm(symId)");
-            const int calleeSymId = static_cast<int>(instr.Operands[0].Imm.Value);
+            const bool indirect = instr.Operands[0].Type != TOperand::EType::Imm;
+            const int calleeSymId = indirect
+                ? -1
+                : static_cast<int>(instr.Operands[0].Imm.Value);
             llvm::FunctionCallee callee;
-            auto it = SymIdToLFun.find(calleeSymId);
-            if (it != SymIdToLFun.end()) {
+            if (indirect) {
+                // The signature of a Qumir function, as its definition is declared.
+                const int fnPtrType = OperandType(*CurFun->Fun, module, instr.Operands[0]);
+                const auto& sig = module.Types.GetFuncSig(module.Types.UnderlyingType(fnPtrType));
+                std::vector<llvm::Type*> paramTys;
+                for (int pid : sig.Params) {
+                    paramTys.push_back(GetTypeById(pid, module.Types, ctx));
+                }
+                auto* fty = llvm::FunctionType::get(GetTypeById(sig.Result, module.Types, ctx), paramTys, /*isVarArg=*/false);
+                auto* target = GetOp(instr.Operands[0], module);
+                // A call through null is UB that the optimizer exploits; fail as the VM does.
+                Ensure(irb->CreateIsNotNull(target), "call through a null fnptr");
+                callee = llvm::FunctionCallee(fty, target);
+            } else if (auto it = SymIdToLFun.find(calleeSymId); it != SymIdToLFun.end()) {
                 // internal function
                 callee = it->second;
             }

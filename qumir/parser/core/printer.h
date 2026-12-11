@@ -87,7 +87,7 @@ private:
     void PrintCompact(const TExprPtr& expr, bool allowTypeWrap, int level);
     bool ShouldWrapType(const TExprPtr& expr) const;
     bool IsNonDefaultNumberLiteral(const TExprPtr& expr) const;
-    void PrintFunctionType(const TFunctionType& type, int level);
+    void PrintFunctionType(const TFunctionType& type, int level, std::string_view head = "fun");
     void PrintStructType(const TStructType& type, int level);
     void PrintGenericParams(const std::vector<TGenericParam>& params, int level);
     std::vector<std::string> PushGenericTypeParamShortNames(const std::vector<TGenericParam>& params);

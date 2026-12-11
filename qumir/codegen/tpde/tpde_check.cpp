@@ -140,7 +140,7 @@ struct TChecker {
             "<"_op, "<="_op, ">"_op, ">="_op, "=="_op, "!="_op, "!"_op, "~"_op, "neg"_op,
             "lde"_op, "ste"_op, "salloc"_op, "copy"_op, "load"_op, "lea"_op, "stre"_op,
             "ret"_op, "i2b"_op, "f2b"_op, "i2f"_op, "f2i"_op, "bitcast"_op, "mov"_op,
-            "arg"_op, "call"_op, "jmp"_op, "cmp"_op, "prefetch"_op,
+            "arg"_op, "call"_op, "fnptr"_op, "jmp"_op, "cmp"_op, "prefetch"_op,
             "select"_op, "any"_op, "all"_op, "movemask"_op, "shuffle"_op, "index"_op, "gather"_op,
         };
         const std::string name = instr.Op.ToString();
@@ -294,6 +294,10 @@ struct TChecker {
                 }
                 break;
             case "call"_op: {
+                // A fnptr target is a plain Qumir function, as lowering checks.
+                if (instr.Operands[0].Type != TOperand::EType::Imm) {
+                    break;
+                }
                 int sym = instr.Operands[0].Imm.Value;
                 const auto& module = Info.Module;
                 if (auto it = module.SymIdToFuncIdx.find(sym); it != module.SymIdToFuncIdx.end()) {

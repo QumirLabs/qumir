@@ -737,7 +737,37 @@ TTask AnnotateCast(TCastExpr* cast, NSemantics::TNameResolver& context, NSemanti
     co_return TExprPtr(cast);
 }
 
+// The function that `expr` names, or null.
+TFunDecl* NamedFunction(const TExprPtr& expr, NSemantics::TNameResolver& context, NSemantics::TScopeId scopeId) {
+    auto ident = TMaybeNode<TIdentExpr>(expr).Cast();
+    auto symbol = ident ? context.Lookup(ident->Name, scopeId) : std::nullopt;
+    return symbol
+        ? TMaybeNode<TFunDecl>(context.GetSymbolNode(NSemantics::TSymbolId{symbol->Id})).Cast()
+        : nullptr;
+}
+
+// (fnptr f): the address of one plain Qumir function, typed <fnptr R (A...)>.
+TTask AnnotateFnPtr(TUnaryExpr* unary, NSemantics::TNameResolver& context, NSemantics::TScopeId scopeId) {
+    auto function = NamedFunction(unary->Operand, context, scopeId);
+    if (!function) {
+        co_return TError(unary->Location, "fnptr expects a function name");
+    }
+    const auto& name = TMaybeNode<TIdentExpr>(unary->Operand).Cast()->Name;
+    if (!function->GenericParams.empty() || function->IsExternal() || !function->Body()
+        || IsFutureType(function->RetType) || context.LookupOverloads(name, scopeId).size() > 1)
+    {
+        co_return TError(unary->Location, "fnptr: '" + name
+            + "' must be a plain function, not a generic, overloaded, builtin, external or suspending one");
+    }
+    unary->Operand->Type = function->Type;
+    unary->Type = context.Types().MakePointer(function->Type);
+    co_return TExprPtr(unary);
+}
+
 TTask AnnotateUnary(TUnaryExpr* unary, NSemantics::TNameResolver& context, NSemantics::TScopeId scopeId) {
+    if (unary->Operator == "fnptr") {
+        co_return co_await AnnotateFnPtr(unary, context, scopeId);
+    }
     unary->Operand = co_await DoAnnotate(unary->Operand, context, scopeId);
     unary->Type = unary->Operand->Type;
     if (auto vector = TMaybeType<TVectorType>(UnwrapNamedType(UnwrapReferenceType(unary->Type))).Cast()) {
@@ -1593,6 +1623,11 @@ TTask AnnotateIdent(TIdentExpr* ident, NSemantics::TNameResolver& context, NSema
     auto sym = context.GetSymbolNode(NSemantics::TSymbolId{symbolId->Id});
     if (!sym) {
         co_return TError(ident->Location, "Внутренняя ошибка: не удалось получить информацию о символе идентификатора '" + ident->Name + "'.");
+    }
+    // A function name is a value only as a callee or the operand of fnptr.
+    if (TMaybeNode<TFunDecl>(sym)) {
+        co_return TError(ident->Location, "'" + ident->Name + "' is a function, not a value; its address is (fnptr "
+            + ident->Name + ")");
     }
     ident->Type = sym->Type;
     if (!ident->Type) {
@@ -2965,11 +3000,18 @@ TTask AnnotateCall(TCallExpr* call, NSemantics::TNameResolver& context, NSemanti
         }
     }
 
-    call->Callee() = co_await DoAnnotate(call->Callee(), context, scopeId);
+    if (auto function = NamedFunction(call->Callee(), context, scopeId)) {
+        call->Callee()->Type = function->Type;
+    } else {
+        call->Callee() = co_await DoAnnotate(call->Callee(), context, scopeId);
+    }
     if (!call->Callee()->Type) {
         co_return TError(call->Location, "Нельзя вызвать выражение без типа (функция или процедура не определена или не имеет типа).");
     }
     auto maybeFunType = TMaybeType<TFunctionType>(call->Callee()->Type);
+    if (auto signature = FnPtrSignature(call->Callee()->Type)) {
+        maybeFunType = TMaybeType<TFunctionType>(signature);
+    }
     if (maybeFunType) {
         auto funT = maybeFunType.Cast();
         if (funT->ParamTypes.size() != call->Args().size()) {

@@ -501,6 +501,10 @@ std::expected<bool, TError> PostNameResolutionTransform(NAst::TExprPtr& expr, NS
                 callCallees.insert(call->Callee().Get());
             }
         }
+        // (fnptr f) names f, it does not call it.
+        if (auto unary = NAst::TMaybeNode<NAst::TUnaryExpr>(node); unary && unary.Cast()->Operator == "fnptr") {
+            callCallees.insert(unary.Cast()->Operand.Get());
+        }
         for (const auto& child : node->Children()) {
             self(self, child);
         }

@@ -124,6 +124,7 @@ struct TCompilerCommon
     std::vector<SymRef> SlotSyms;
     SymRef MemsetSym;
     SymRef MemcpySym;
+    SymRef NullFnPtrText;
     // Compiler runtime functions, added on first use.
     std::unordered_map<std::string_view, SymRef> LibSyms;
     // Op of the first instruction that codegen gave up on.
@@ -222,6 +223,10 @@ struct TCompilerCommon
         }
         MemsetSym = this->assembler.sym_add_undef("memset", tpde::Assembler::SymBinding::GLOBAL);
         MemcpySym = this->assembler.sym_add_undef("memcpy", tpde::Assembler::SymBinding::GLOBAL);
+        static constexpr char nullFnPtr[] = "call through a null fnptr";
+        NullFnPtrText = this->assembler.sym_def_data(rodata, "",
+            std::span(reinterpret_cast<const u8*>(nullFnPtr), sizeof(nullFnPtr)), 1,
+            tpde::Assembler::SymBinding::LOCAL);
         LibSyms.clear();
         if (Ir->Link) {
             AddStructor(Module.ModuleConstructorFunctionId, /*init=*/true);
@@ -602,6 +607,14 @@ struct TCompilerCommon
                 return true;
             case "call"_op:
                 return CompileCall(rec);
+            case "fnptr"_op: {
+                AsmReg reg;
+                auto addr = SizedTemp(8, TConfig::GP_BANK, reg);
+                D().SymAddress(reg, this->func_syms[Module.SymIdToFuncIdx.at(instr.Operands[0].Imm.Value)]);
+                ValueRef res = this->result_ref(rec.Result);
+                res.part(0).set_value(std::move(addr));
+                return true;
+            }
             case "ret"_op:
                 return CompileRet(rec);
             case "jmp"_op:
@@ -905,6 +918,13 @@ struct TCompilerCommon
             sym = this->assembler.sym_add_undef(name, tpde::Assembler::SymBinding::GLOBAL);
         }
         return sym;
+    }
+
+    // __ensure that the module imports for asserts, so that it has one undefined symbol of the name.
+    SymRef EnsureSym() {
+        const auto& names = Info.ExternalLinkNames;
+        auto it = std::ranges::find(names, "__ensure");
+        return it != names.end() ? this->func_syms[Ir->NFunc + (it - names.begin())] : LibSym("__ensure");
     }
 
     // x / 0 == 0, x % 0 == 0, MIN / -1 == MIN and MIN % -1 == 0, as in the LLVM
@@ -1684,12 +1704,20 @@ struct TCompilerCommon
 
     bool CompileCall(const TInstRec& rec) {
         const auto& instr = *rec.Instr;
-        int sym = instr.Operands[0].Imm.Value;
+        // An indirect call: operand 0 is a fnptr value, rec.Pos[0].
+        const bool indirect = instr.Operands[0].Type != TOperand::EType::Imm;
+        int sym = indirect
+            ? -1
+            : instr.Operands[0].Imm.Value;
         std::vector<int> params;
         int retType = -1;
-        u32 funcIdx;
+        u32 funcIdx = 0;
         const TExternalFunction* ext = nullptr;
-        if (auto it = Module.SymIdToFuncIdx.find(sym); it != Module.SymIdToFuncIdx.end()) {
+        if (indirect) {
+            const auto& sig = Module.Types.GetFuncSig(Module.Types.UnderlyingType(TypeOf(rec.Pos[0])));
+            params = sig.Params;
+            retType = sig.Result;
+        } else if (auto it = Module.SymIdToFuncIdx.find(sym); it != Module.SymIdToFuncIdx.end()) {
             const auto& callee = Module.Functions[it->second];
             for (const auto& a : callee.ArgLocals) {
                 params.push_back(callee.LocalTypes[a.Idx]);
@@ -1781,7 +1809,18 @@ struct TCompilerCommon
                 return false;
             }
         }
-        cb.call(this->func_syms[funcIdx]);
+        if (indirect) {
+            ValueRef target = this->val_ref(rec.Pos[0]);
+            {
+                // A call through null fails through __ensure as in LLVM code, not with SIGSEGV.
+                // Unowned: the call below reads the target again.
+                auto check = target.part_unowned(0);
+                D().EnsureNonZero(check.load_to_reg(), EnsureSym(), NullFnPtrText);
+            }
+            cb.call(target.part(0));
+        } else {
+            cb.call(this->func_syms[funcIdx]);
+        }
         if (cRet && hasResult) {
             if (TypeOf(rec.Result) != retType) {
                 return false;

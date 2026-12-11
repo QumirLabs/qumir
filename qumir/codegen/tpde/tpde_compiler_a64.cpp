@@ -62,14 +62,30 @@ struct TCompilerA64
 
     void load_address_of_var_reference(AsmReg dst, tpde::AssignmentPartRef ap) {
         const auto& ref = Ir->VarRef(ap.variable_ref_data());
-        SymRef sym = ref.IsString
+        SymAddress(dst, ref.IsString
             ? StrSyms[ref.Index]
-            : SlotSyms[ref.Index];
+            : SlotSyms[ref.Index]);
+    }
+
+    // Address of a symbol defined in this object.
+    void SymAddress(AsmReg dst, SymRef sym) {
         this->text_writer.ensure_space(8);
         this->reloc_text(sym, tpde::elf::R_AARCH64_ADR_PREL_PG_HI21, this->text_writer.offset());
         ASMNC(ADRP, dst, 0, 0);
         this->reloc_text(sym, tpde::elf::R_AARCH64_ADD_ABS_LO12_NC, this->text_writer.offset());
         ASMNC(ADDxi, dst, dst, 0);
+    }
+
+    // Calls ensure(false, message) when reg is zero. ensure does not return, so the
+    // call clobbers argument registers and leaves the register allocator untouched.
+    void EnsureNonZero(AsmReg reg, SymRef ensure, SymRef message) {
+        auto skip = this->text_writer.label_create();
+        this->generate_raw_jump(Jump(Jump::Cbnz, reg, false), skip);
+        this->materialize_constant(u64(0), TConfig::GP_BANK, 4, AsmReg{AsmReg::R0});
+        SymAddress(AsmReg{AsmReg::R1}, message);
+        ASM(BL, 0);
+        this->reloc_text(ensure, tpde::elf::R_AARCH64_CALL26, this->text_writer.offset() - 4);
+        this->label_place(skip);
     }
 
     // Copies `size` bytes from [src] to [dst].

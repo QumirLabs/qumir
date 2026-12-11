@@ -532,5 +532,13 @@ const std::vector<int>& TTypeTable::GetStructFields(int typeId) const {
     return Structs[type.Aux].FieldTypes;
 }
 
+const TFuncSig& TTypeTable::GetFuncSig(int typeId) const {
+    auto& type = Types[typeId];
+    if (type.Kind != EKind::Func) {
+        throw std::runtime_error("Type is not a Func in GetFuncSig");
+    }
+    return FuncSigs[type.Aux];
+}
+
 } // namespace NIR
 } // namespace NQumir
