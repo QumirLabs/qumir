@@ -127,7 +127,9 @@ private:
     std::unique_ptr<llvm::LLVMContext> Ctx;
     std::unique_ptr<llvm::Module> LModule;
     std::unique_ptr<llvm::TargetMachine> TM;
-    std::unique_ptr<llvm::IRBuilderBase> BuilderBase; // concrete created in cpp
+    // Concrete created in cpp. IRBuilderBase has no virtual destructor: a shared_ptr
+    // deletes the type it was made from.
+    std::shared_ptr<llvm::IRBuilderBase> BuilderBase;
 
     struct TFunState {
         const NIR::TFunction* Fun {nullptr};
