@@ -33,6 +33,7 @@ parsed source AST
   │    └─ optional coroutine annotation
   │         repeat while the AST changes
   │
+  ├─ builtin::sizeof → i64 literal from the target's IR type table
   ├─ definite-assignment analysis
   ├─ return normalization
   ├─ lifetime rewrite

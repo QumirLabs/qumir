@@ -267,6 +267,7 @@ bool TLLVMRunner::LowerKernelAst(
 
     NTransform::TPipelineOptions pipelineOptions{
         .RunDefiniteAssignment = Options.RunDefiniteAssignment,
+        .Layout = &Module.Types,
     };
     if (!Options.CoreInput) {
         pipelineOptions.Extensions = NSemantics::NKumir::PipelineExtensions();
@@ -820,7 +821,7 @@ void* TLLVMRunner::CompileKernel(const std::string& source, std::string* error) 
     auto transformResult = NTransform::Pipeline(
         *parsed,
         Resolver,
-        {.RunDefiniteAssignment = Options.RunDefiniteAssignment});
+        {.RunDefiniteAssignment = Options.RunDefiniteAssignment, .Layout = &Module.Types});
     if (!transformResult) {
         if (error) {
             *error = transformResult.error().ToString();

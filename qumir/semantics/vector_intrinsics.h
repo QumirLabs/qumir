@@ -15,7 +15,7 @@ inline std::string_view VectorIntrinsic(std::string_view name) {
     }
     name.remove_prefix(9);
     if (name == "all" || name == "any" || name == "shuffle" || name == "movemask"
-        || name == "select" || name == "gather" || name == "prefetch")
+        || name == "select" || name == "gather" || name == "prefetch" || name == "sizeof")
     {
         return name;
     }

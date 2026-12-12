@@ -127,7 +127,8 @@ if(QUMIR_NODE_EXECUTABLE)
     # Regression for wasm32 struct layout (Ptr field offset must match the
     # real 4-byte-pointer wasm32 DataLayout, not the 8-byte default). Runs at
     # -O3 since that is where the pre-fix offset mismatch produced UB that
-    # LLVM's optimizer miscompiled away.
+    # LLVM's optimizer miscompiled away. builtin::sizeof must equal the same
+    # wasm32 layout's p [i] stride.
     add_test(
         NAME test_exec_js_wasm32_struct_ptr_field
         COMMAND ${QUMIR_NODE_EXECUTABLE} ${CMAKE_SOURCE_DIR}/test/test_exec.js
@@ -136,7 +137,7 @@ if(QUMIR_NODE_EXECUTABLE)
             --wasm-dir ${CMAKE_BINARY_DIR}/wasm-output-wasm32-struct
             --core
             --opt 3
-            --filter corelang/wasm32_struct_ptr_field
+            --filter corelang/wasm32_struct_ptr_field:corelang/sizeof
             --xml ${CMAKE_BINARY_DIR}/test/test_js_wasm32_struct_ptr_field.xml
         WORKING_DIRECTORY ${CMAKE_BINARY_DIR}
     )

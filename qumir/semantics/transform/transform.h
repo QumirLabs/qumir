@@ -10,6 +10,10 @@
 #include <vector>
 
 namespace NQumir {
+namespace NIR {
+class TTypeTable;
+} // namespace NIR
+
 namespace NTransform {
 
 using TTransformPass = std::function<std::expected<bool, TError>(
@@ -25,6 +29,9 @@ struct TPipelineExtensions {
 struct TPipelineOptions {
     TPipelineExtensions Extensions;
     bool RunDefiniteAssignment = true;
+    // The target's IR type table, pointer size already set: builtin::sizeof
+    // folds to its SizeInBytes, the stride lowering uses for p [i].
+    NIR::TTypeTable* Layout = nullptr;
 };
 
 std::expected<bool, TError> PreNameResolutionTransform(NAst::TTypeFactory& types, NAst::TExprPtr& expr);

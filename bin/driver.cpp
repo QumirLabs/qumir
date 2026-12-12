@@ -110,17 +110,18 @@ bool LowerInput(NFrontend::TFrontend& frontend, std::istream& in, int targetBits
     }
     auto ast = std::move(expected.value());
 
+    // The IR layout depends on the pointer size, and Transform folds
+    // builtin::sizeof with it, so it is set first.
+    if (targetBits != 0) {
+        frontend.GetModule().Types.SetPointerSize(targetBits / 8);
+        ConfigureWasmRuntime(frontend.GetModule());
+    }
     auto error = frontend.Transform(ast);
     if (!error) {
         std::cerr << error.error().ToString() << "\n";
         return false;
     }
 
-    // The IR layout depends on the pointer size, so it is set before lowering.
-    if (targetBits != 0) {
-        frontend.GetModule().Types.SetPointerSize(targetBits / 8);
-        ConfigureWasmRuntime(frontend.GetModule());
-    }
     auto lowerResult = frontend.Lower(ast);
     if (!lowerResult.has_value()) {
         std::cerr << lowerResult.error().ToString() << "\n";
