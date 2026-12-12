@@ -1227,7 +1227,7 @@ This prints `3 63 8`. All three functions accept `u64` and return `i64`.
 | `builtin::memcpy` | Destination `<ptr u8>`, source `<ptr u8>`, byte count `i64` | Destination pointer |
 | `builtin::memmove` | Same as `memcpy` | Destination pointer |
 | `builtin::memcmp` | Two `<ptr u8>` values and byte count `i64` | `i32` comparison result |
-| `builtin::sizeof` | `<ptr T>`, not evaluated: a declared `p`, or `(cast 0 <ptr T>)` | `i64` constant: the target's size of `T`, the stride of `p [i]` |
+| `builtin::sizeof` | `<ptr T>`, not evaluated: a declared `p`, or `(cast 0 <ptr T>)`; `T` is a number, `bool`, pointer, fnptr, vector or struct | `i64` constant: the target's size of `T`, the stride of `p [i]` |
 
 `memcpy` requires non-overlapping ranges; `memmove` supports overlap.
 `memcmp` returns zero for equal ranges and a negative or positive value for

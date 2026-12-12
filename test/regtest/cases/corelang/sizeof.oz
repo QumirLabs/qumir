@@ -17,6 +17,10 @@
               (call builtin::sizeof (cast 0 <ptr Padded>)) "\n")
       (output (== (call builtin::sizeof (cast 0 <ptr <ptr u8>>))
                   (call builtin::sizeof (cast 0 <ptr <fnptr void ()>>))) "\n")
+      ; Each instance of a generic function folds with its own T.
+      (output (call elementSize (cast 0 <ptr i16>)) " "
+              (call elementSize (cast 0 <ptr Padded>)) " "
+              (call builtin::sizeof (cast 0 <ptr <vec f32 4>>)) "\n")
 
       ; Nested is target-sized; the .ir golden holds its native size as a literal.
       ; Its bool comes first, so the element p [i] writes starts i * sizeof bytes in.
@@ -33,4 +37,8 @@
 
   (fun twice ((var x i64)) -> i64
     (block
-      (return (* 2 x)))))
+      (return (* 2 x))))
+
+  (fun elementSize [T] ((var p <ptr T>)) -> i64
+    (block
+      (return (call builtin::sizeof (cast 0 <ptr T>))))))

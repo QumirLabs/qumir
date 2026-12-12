@@ -2865,9 +2865,10 @@ std::expected<TTypePtr, TError> VectorIntrinsicResult(
         // The pointee is the type argument; the pipeline folds the call to its size.
         auto pointee = pointer ? UnwrapNamedType(pointer->PointeeType) : nullptr;
         if (!pointee || (!IsNumericType(pointee) && !TMaybeType<TBoolType>(pointee)
-            && !TMaybeType<TPointerType>(pointee) && !TMaybeType<TStructType>(pointee)))
+            && !TMaybeType<TPointerType>(pointee) && !TMaybeType<TVectorType>(pointee)
+            && !TMaybeType<TStructType>(pointee)))
         {
-            return error("ожидается указатель на число, bool, указатель или структуру.");
+            return error("ожидается указатель на число, bool, указатель, вектор или структуру.");
         }
         return factory.MakeInteger();
     }
