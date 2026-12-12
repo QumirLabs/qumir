@@ -26,6 +26,7 @@
 #include <qumir/modules/keyboard/keyboard.h>
 #include <qumir/ir/lowering/lower_ast.h>
 #include <qumir/ir/builder.h>
+#include <qumir/ir/passes/transforms/pipeline.h>
 
 #include <qumir/runtime/runtime.h>
 
@@ -343,7 +344,7 @@ std::string BuildCoreSource(NAst::TTokenStream& ts, const fs::path& moduleDir = 
     });
 }
 
-std::string BuildIR(std::istream& input, bool coreInput = false, const fs::path& moduleDir = {}) {
+std::string BuildIR(std::istream& input, bool coreInput = false, const fs::path& moduleDir = {}, bool optimize = false) {
     TModuleSet mods;
     NSemantics::TNameResolver resolver(NQumir::NTest::TestTypes());
     RegisterRuntimeModules(resolver, mods);
@@ -404,20 +405,23 @@ std::string BuildIR(std::istream& input, bool coreInput = false, const fs::path&
     } else {
         extensions = NSemantics::NKumir::PipelineExtensions();
     }
+    NIR::TModule module;
     auto error = NTransform::Pipeline(
         expr,
         resolver,
-        {.Extensions = std::move(extensions)});
+        {.Extensions = std::move(extensions), .Layout = &module.Types});
     if (!error) {
         return error.error().ToString() + "\n";
     }
 
-    NIR::TModule module;
     NIR::TBuilder builder(module);
     NIR::TAstLowerer lowerer(module, builder, resolver);
     auto lowerRes = lowerer.LowerTop(expr);
     if (!lowerRes) {
         return lowerRes.error().ToString();
+    }
+    if (optimize) {
+        NIR::NPasses::Pipeline(module);
     }
 
     std::ostringstream out;
@@ -810,6 +814,16 @@ TEST(CorePrelude, PureCoreImportsNothing) {
         });
         EXPECT_TRUE(runner.Run(in).has_value());
     }
+}
+
+// builtin::sizeof is an i64 literal before lowering, so -O1 ConstFold folds arithmetic on it.
+TEST(CoreSizeOf, ConstFoldsAtO1) {
+    std::istringstream input(
+        "(block (type Pair <struct (tag i8) (link <ptr u8>)>)"
+        " (fun <main> () (block (output (* 2 (call builtin::sizeof (cast 0 <ptr Pair>))) \"\\n\"))))");
+    const auto ir = BuildIR(input, /*coreInput=*/true, {}, /*optimize=*/true);
+    EXPECT_NE(ir.find("arg imm(32,i64)"), std::string::npos) << ir;
+    EXPECT_EQ(ir.find("* tmp"), std::string::npos) << ir;
 }
 
 int main(int argc, char** argv) {

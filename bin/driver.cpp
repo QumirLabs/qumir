@@ -97,8 +97,12 @@ std::vector<std::shared_ptr<NRegistry::IModule>> SetupModules(
     return modules;
 }
 
-void ConfigureWasmRuntime(NIR::TModule& module) {
-    module.AsyncMode = "coroutine";
+// Set before Transform, which folds builtin::sizeof with the target's pointer size.
+void ConfigureTarget(NIR::TModule& module, int targetBits) {
+    if (targetBits != 0) {
+        module.Types.SetPointerSize(targetBits / 8);
+        module.AsyncMode = "coroutine";
+    }
 }
 
 // Runs the frontend up to the IR module; prints the error on failure.
@@ -110,17 +114,13 @@ bool LowerInput(NFrontend::TFrontend& frontend, std::istream& in, int targetBits
     }
     auto ast = std::move(expected.value());
 
+    ConfigureTarget(frontend.GetModule(), targetBits);
     auto error = frontend.Transform(ast);
     if (!error) {
         std::cerr << error.error().ToString() << "\n";
         return false;
     }
 
-    // The IR layout depends on the pointer size, so it is set before lowering.
-    if (targetBits != 0) {
-        frontend.GetModule().Types.SetPointerSize(targetBits / 8);
-        ConfigureWasmRuntime(frontend.GetModule());
-    }
     auto lowerResult = frontend.Lower(ast);
     if (!lowerResult.has_value()) {
         std::cerr << lowerResult.error().ToString() << "\n";
@@ -165,7 +165,7 @@ std::shared_ptr<std::ostream> OpenOutputFile(const std::string& filename, bool r
     }
 }
 
-int GenerateAst(const std::string& inputFile, const std::string& outputFile, bool transformed, bool coreInput, bool verbose, const TModuleConfig& moduleConfig) {
+int GenerateAst(const std::string& inputFile, const std::string& outputFile, bool transformed, bool coreInput, bool verbose, const TModuleConfig& moduleConfig, int targetBits) {
     if (verbose) {
         std::cerr << "Generating " << (transformed ? "transformed " : "") << "AST from " << inputFile << " to " << outputFile << "\n";
     }
@@ -186,6 +186,7 @@ int GenerateAst(const std::string& inputFile, const std::string& outputFile, boo
     }
     auto ast = std::move(expected.value());
     if (transformed) {
+        ConfigureTarget(frontend.GetModule(), targetBits);
         auto error = frontend.Transform(ast);
         if (!error) {
             std::cerr << error.error().ToString() << "\n";
@@ -683,7 +684,7 @@ int main(int argc, char** argv) {
         if (outputFile.empty()) {
             outputFile = OutputFilename(inputFile, ".ast");
         }
-        return GenerateAst(inputFile, outputFile, generateTransformedAst, coreInput, verbose, moduleConfig);
+        return GenerateAst(inputFile, outputFile, generateTransformedAst, coreInput, verbose, moduleConfig, wasmBits);
     }
 
     if (generateIr) {

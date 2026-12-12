@@ -3,6 +3,7 @@
 #include "qumir/parser/ast.h"
 #include "qumir/parser/core/printer.h"
 
+#include <qumir/ir/type.h>
 #include <qumir/semantics/type_annotation/type_annotation.h>
 #include <qumir/semantics/vector_intrinsics.h>
 #include <qumir/semantics/definite_assignment/definite_assignment.h>
@@ -12,6 +13,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 #include <sstream>
 #include <unordered_map>
 #include <unordered_set>
@@ -920,12 +922,52 @@ std::expected<std::monostate, TError> RunFinalSemanticPipeline(
     return std::monostate{};
 }
 
+namespace {
+
+// builtin::sizeof becomes an i64 literal before codegen, with the target's
+// layout, so no backend or VM sees it.
+std::expected<std::monostate, TError> FoldSizeOf(
+    NAst::TExprPtr& expr,
+    NSemantics::TNameResolver& context,
+    NIR::TTypeTable* layout)
+{
+    std::optional<TError> error;
+    TransformAst(expr, expr,
+        [&](const NAst::TExprPtr& node) -> NAst::TExprPtr {
+            auto call = NAst::TMaybeNode<NAst::TCallExpr>(node).Cast();
+            auto callee = call ? NAst::TMaybeNode<NAst::TIdentExpr>(call->Callee()).Cast() : nullptr;
+            if (!callee || !callee->Name.starts_with("__generic_builtin::sizeof$")) {
+                return node;
+            }
+            if (!layout) {
+                error = TError(call->Location, "builtin::sizeof: target layout is not set");
+                return node;
+            }
+            const auto argType = UnwrapNamedType(UnwrapReferenceType(call->Args()[0]->Type));
+            const auto pointee = NAst::TMaybeType<NAst::TPointerType>(argType).Cast()->PointeeType;
+            const int64_t size = layout->SizeInBytes(NIR::FromAstType(pointee, *layout));
+            return MakeIntrusive<NAst::TNumberExpr>(call->Location, size, context.Types());
+        },
+        [](const NAst::TExprPtr&) {
+            return true;
+        });
+    if (error) {
+        return std::unexpected(*error);
+    }
+    return std::monostate{};
+}
+
+} // namespace
+
 std::expected<std::monostate, TError> Pipeline(
     NAst::TExprPtr& expr,
     NSemantics::TNameResolver& context,
     TPipelineOptions options)
 {
     if (auto result = RunSourceTransformFixpoint(expr, context, options); !result) {
+        return result;
+    }
+    if (auto result = FoldSizeOf(expr, context, options.Layout); !result) {
         return result;
     }
 

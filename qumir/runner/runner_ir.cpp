@@ -146,6 +146,7 @@ std::expected<std::optional<std::string>, TError> TIRRunner::Run(std::istream& i
     }
     auto pipelineOptions = NTransform::TPipelineOptions{
         .Extensions = std::move(extensions),
+        .Layout = &Module.Types,
     };
     auto error = NTransform::Pipeline(ast, Resolver, std::move(pipelineOptions));
     if (!error) {

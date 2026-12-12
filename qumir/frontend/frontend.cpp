@@ -100,6 +100,7 @@ std::expected<void, TError> TFrontend::Transform(NAst::TExprPtr& ast) {
     auto pipelineOptions = NTransform::TPipelineOptions{
         .Extensions = std::move(extensions),
         .RunDefiniteAssignment = Options_.RunDefiniteAssignment,
+        .Layout = &Module.Types,
     };
     auto result = NTransform::Pipeline(ast, Resolver, std::move(pipelineOptions));
     if (!result) {
