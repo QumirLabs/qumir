@@ -14,7 +14,7 @@
       (if value (block (return 1)))
       (return 0)))
 
-  ;; Kept though the program adds no pairs, as the compiler keeps every operator.
+  ;; Left out: the program adds no pairs, and an operator's uses are calls in the dump.
   (fun pair_add ((var x Pair) (var y Pair)) -> Pair (attrs (operator "+"))
     (block (return (: (struct ((a (+ (field x a) (field y a))) (b (+ (field x b) (field y b))))) Pair))))
 

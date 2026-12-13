@@ -1394,10 +1394,11 @@ reads back as a core program whose transformed AST is the same text:
 - A `cast` or an operator is the builtin one. Where a function implements it
   with `(operator ...)`, the output already has a `call` of that function.
 - The declarations of the source modules are part of the output, and their
-  `use` is not. As in the compilation of a kernel, a module function is left
-  out unless the program reaches it by name, directly or through other
-  declarations, or it is an operator, a literal suffix, `used` or called by
-  the compiler itself.
+  `use` is not. A module function is left out unless the program reaches it
+  by name, directly or through other declarations, or it is `used` or called
+  by the compiler itself. Uses of operators and literal suffixes are calls by
+  then, so one that nothing calls is left out, as the compiled program has
+  no code for it.
 
 The core printer emits a canonical representation, not necessarily the
 original spelling. It escapes strings and characters, quotes names containing

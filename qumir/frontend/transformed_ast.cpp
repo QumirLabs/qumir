@@ -135,8 +135,8 @@ void PrintTransformedAst(
     const std::vector<TExprPtr> single{program};
     const auto& stmts = block ? block.Cast()->Stmts : single;
 
-    // The module functions that the compiler of a kernel keeps, so the dump is that program.
-    const auto unreachable = UnreachableModuleFunctions(program, {});
+    // The module functions that the lowering keeps, so the dump is the compiled program.
+    const auto unreachable = UnreachableModuleFunctions(program, {}, /*transformed=*/true);
     TNameWalk walk(resolver);
     // No variable takes the name of a function, a global or a builtin of the printed program.
     std::unordered_set<std::string> reserved;

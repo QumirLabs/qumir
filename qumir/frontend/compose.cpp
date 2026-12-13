@@ -300,7 +300,8 @@ void ReachNames(TExpr* root, TReach& reach) {
 
 std::unordered_set<const TExpr*> UnreachableModuleFunctions(
     const TExprPtr& composedAst,
-    const std::vector<std::string>& roots)
+    const std::vector<std::string>& roots,
+    bool transformed)
 {
     auto block = TMaybeNode<TBlockExpr>(composedAst);
     if (!block) {
@@ -320,7 +321,7 @@ std::unordered_set<const TExpr*> UnreachableModuleFunctions(
         }
         const auto* decl = fun.Cast();
         unreached[decl->Name].push_back(stmt.Get());
-        if (decl->OperatorName || decl->LiteralSuffix || decl->Used
+        if ((!transformed && (decl->OperatorName || decl->LiteralSuffix)) || decl->Used
             || std::ranges::find(ImplicitCallees, std::string_view(decl->Name)) != std::end(ImplicitCallees))
         {
             reached.insert(stmt.Get());
@@ -362,7 +363,7 @@ size_t DropUnreachableModuleFunctions(
     const TExprPtr& composedAst,
     const std::vector<std::string>& roots)
 {
-    auto unreachable = UnreachableModuleFunctions(composedAst, roots);
+    auto unreachable = UnreachableModuleFunctions(composedAst, roots, /*transformed=*/false);
     if (unreachable.empty()) {
         return 0;
     }

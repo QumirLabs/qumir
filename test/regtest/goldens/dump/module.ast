@@ -24,15 +24,6 @@
     (block
       (if value (block (cleanup-exit (return (: 1 i64)))))
       (cleanup-exit (return (: 0 i64)))))
-  (fun pair_add ((var x <named Pair>)
-      (var y <named Pair>)) -> <named Pair> (attrs
-      (operator "+"))
-    (block
-      (cleanup-exit
-        (return
-          (: (struct ((a (+ (field (: x <named Pair>) a) (field (: y <named Pair>) a)))
-                (b (+ (field (: x <named Pair>) b) (field (: y <named Pair>) b)))))
-            <named Pair>)))))
   (fun exported ((var p <named Pair>)) -> i64 (attrs
       used)
     (block
