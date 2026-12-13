@@ -7,7 +7,7 @@
   (fun <main> () -> i64
     (block
       (var p = (: (struct ((a (: 1 i64)) (b (: 2 i64)))) <named Pair>))
-      (var one = (: (call bool_to_one (> (field (: p <named Pair>) b) (field (: p <named Pair>) a))) i64))
+      (var one = (: (call pair_to_i64 (: p <named Pair>)) i64))
       (var add_1 = (: 3 i64))
       (cleanup-exit
         (return
@@ -19,11 +19,10 @@
   (fun start () -> i64
     (block
       (cleanup-exit (return (: 10 i64)))))
-  (fun bool_to_one ((var value bool)) -> i64 (attrs
+  (fun pair_to_i64 ((var p <named Pair>)) -> i64 (attrs
       (operator "cast"))
     (block
-      (if value (block (cleanup-exit (return (: 1 i64)))))
-      (cleanup-exit (return (: 0 i64)))))
+      (cleanup-exit (return (+ (field (: p <named Pair>) a) (field (: p <named Pair>) b))))))
   (fun exported ((var p <named Pair>)) -> i64 (attrs
       used)
     (block
