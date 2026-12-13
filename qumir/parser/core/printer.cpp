@@ -89,9 +89,31 @@ bool TPrinter::ShouldWrapType(const TExprPtr& expr) const {
         }
         return true;
     }
+    if (Options.TypeMode == ETypePrintMode::Binders
+        && (TMaybeNode<TNumberExpr>(expr) || TMaybeNode<TStringLiteralExpr>(expr)))
+    {
+        return true;
+    }
     return TMaybeType<TNamedType>(expr->Type)
         || TMaybeNode<TStructConstructExpr>(expr)
         || IsNonDefaultNumberLiteral(expr);
+}
+
+void TPrinter::PrintTyped(const TExprPtr& expr, int level) {
+    *Out << "(: ";
+    PrintExpr(expr, /*allowTypeWrap=*/false, level + 1);
+    Separator(level + 1);
+    PrintType(expr->Type, level + 1);
+    *Out << ')';
+}
+
+const std::string& TPrinter::NameOf(const TExpr& node, const std::string& name) const {
+    if (Options.Names) {
+        if (auto it = Options.Names->find(&node); it != Options.Names->end()) {
+            return it->second;
+        }
+    }
+    return name;
 }
 
 bool TPrinter::IsNonDefaultNumberLiteral(const TExprPtr& expr) const {
@@ -366,7 +388,7 @@ void TPrinter::PrintIfLike(std::string_view head, const TExprPtr& cond, const TE
 
 void TPrinter::PrintArrayAssign(TArrayAssignExpr& node, int level) {
     *Out << "(= ";
-    PrintIdentifier(node.Name);
+    PrintIdentifier(NameOf(node, node.Name));
     Separator(level + 1);
     PrintIndexVector(node.Indices(), level + 1);
     Separator(level + 1);
@@ -405,7 +427,7 @@ void TPrinter::PrintRepeat(TRepeatStmtExpr& node, int level) {
 
 void TPrinter::PrintFor(TForStmtExpr& node, int level) {
     *Out << "(for ";
-    PrintIdentifier(node.VarName);
+    PrintIdentifier(NameOf(node, node.VarName));
     Separator(level + 1);
     PrintExpr(node.From(), true, level + 1);
     Separator(level + 1);
@@ -428,11 +450,15 @@ void TPrinter::PrintTimes(TTimesStmtExpr& node, int level) {
 
 void TPrinter::PrintVar(TVarStmt& node, int level) {
     *Out << "(var ";
-    PrintIdentifier(node.Name);
+    PrintIdentifier(NameOf(node, node.Name));
     if (node.Init()) {
         *Out << " =";
         Space();
-        PrintExpr(node.Init(), true, level + 1);
+        if (Options.TypeMode == ETypePrintMode::Binders && node.Init()->Type) {
+            PrintTyped(node.Init(), level + 1);
+        } else {
+            PrintExpr(node.Init(), true, level + 1);
+        }
     } else {
         Space();
         PrintType(node.Type, level);
@@ -849,12 +875,12 @@ struct TPrintExpr {
     }
 
     void Print(TIdentExpr& node) {
-        Printer.PrintIdentifier(node.Name);
+        Printer.PrintIdentifier(Printer.NameOf(node, node.Name));
     }
 
     void Print(TAssignExpr& node) {
         *Out << "(= ";
-        Printer.PrintIdentifier(node.Name);
+        Printer.PrintIdentifier(Printer.NameOf(node, node.Name));
         Printer.Separator(Frame.Level + 1);
         Printer.PrintExpr(node.Value, true, Frame.Level + 1);
         *Out << ')';
@@ -1252,11 +1278,7 @@ void TPrinter::PrintExpr(const TExprPtr& expr, bool allowTypeWrap, int level) {
             PrintCompact(expr, allowTypeWrap, level);
             return;
         }
-        *Out << "(: ";
-        PrintExpr(expr, /*allowTypeWrap=*/false, level + 1);
-        Separator(level + 1);
-        PrintType(expr->Type, level + 1);
-        *Out << ')';
+        PrintTyped(expr, level);
         return;
     }
 
@@ -1287,6 +1309,10 @@ std::string PrintType(const TTypePtr& type, const TPrintOptions& options) {
     std::ostringstream out;
     PrintType(out, type, options);
     return out.str();
+}
+
+void CollectNamedTypes(const TExprPtr& expr, std::map<std::string, const TNamedType*>& out) {
+    NImpl::CollectTypesFromExpr(expr, out);
 }
 
 } // namespace NCore

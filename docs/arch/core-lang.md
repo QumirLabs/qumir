@@ -1379,6 +1379,23 @@ The interpreter tool offers `--print-ast`, `--print-transformed-ast`,
 These are useful for understanding inferred types, specialization, and the
 effect of optimization.
 
+`qumirc --transformed-ast` is also an interface for tools, such as the Lean
+importer of qumirdb-lean. Its output is byte-for-byte reproducible, and it
+reads back as a core program whose transformed AST is the same text:
+
+- The first line is `;; transformed-ast 1 qumir <commit>`: the version of the
+  format, which goes up with every change of it, and the compiler's commit.
+- Every literal and the value of every `var` carry their type:
+  `(: 1 i64)`, `(var x = (: (call f) u32))`.
+- The variables of a function, parameters included, have distinct names, and
+  none has the name of a function, global or builtin that the output uses: a
+  variable that would collide is printed as `name_N`.
+- A `cast` or an operator is the builtin one. Where a function implements it
+  with `(operator ...)`, the output already has a `call` of that function.
+- The declarations of the source modules that the program uses, directly or
+  through other declarations, are part of the output; the `use` of these
+  modules is not.
+
 The core printer emits a canonical representation, not necessarily the
 original spelling. It escapes strings and characters, quotes names containing
 spaces, and prints generic value parameters as `(const Name Type)`. A named

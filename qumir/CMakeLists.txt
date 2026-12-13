@@ -48,6 +48,8 @@ add_library(qumir
     frontend/compose.cpp
     frontend/frontend.h
     frontend/frontend.cpp
+    frontend/transformed_ast.h
+    frontend/transformed_ast.cpp
     runner/runner_ir.h
     runner/runner_ir.cpp
     runner/runner_llvm.h

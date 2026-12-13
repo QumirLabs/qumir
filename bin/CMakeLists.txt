@@ -22,6 +22,14 @@ target_link_libraries(qumiri PRIVATE PkgConfig::READLINE)
 target_compile_definitions(qumirc PRIVATE QUMIR_VERSION_STRING="${QUMIR_VERSION_STRING}")
 target_compile_definitions(qumiri PRIVATE QUMIR_VERSION_STRING="${QUMIR_VERSION_STRING}")
 
+add_custom_target(qumir_commit
+    COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=${qumir_SOURCE_DIR} -DOUTPUT=${CMAKE_CURRENT_BINARY_DIR}/qumir_commit.h
+        -P ${qumir_SOURCE_DIR}/cmake/QumirCommit.cmake
+    BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/qumir_commit.h
+    VERBATIM)
+add_dependencies(qumirc qumir_commit)
+target_include_directories(qumirc PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+
 install(TARGETS qumiri qumirc
     RUNTIME DESTINATION ${QUMIR_PRIVATE_BINDIR}
     COMPONENT compiler)

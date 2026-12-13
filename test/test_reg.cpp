@@ -37,7 +37,9 @@
 #endif
 #include <qumir/runner/runner_ir.h>
 #include <qumir/frontend/compose.h>
+#include <qumir/frontend/frontend.h>
 #include <qumir/frontend/source_module_loader.h>
+#include <qumir/frontend/transformed_ast.h>
 
 using namespace NQumir;
 namespace fs = std::filesystem;
@@ -344,6 +346,27 @@ std::string BuildCoreSource(NAst::TTokenStream& ts, const fs::path& moduleDir = 
     });
 }
 
+// What qumirc --core --transformed-ast prints, with a fixed commit in the header.
+std::string BuildTransformedAst(std::istream& input, const fs::path& moduleDir) {
+    TModuleSet mods;
+    NFrontend::TFrontend frontend({
+        .CoreInput = true,
+        .ResolveCoreInput = false,
+        .ModuleSearchPaths = {moduleDir.string()},
+    }, &NQumir::NTest::TestTypes());
+    RegisterRuntimeModules(frontend.GetResolver(), mods);
+    auto ast = frontend.Parse(input);
+    if (!ast) {
+        return ast.error().ToString() + "\n";
+    }
+    if (auto transformed = frontend.Transform(*ast); !transformed) {
+        return transformed.error().ToString() + "\n";
+    }
+    std::ostringstream out;
+    NFrontend::PrintTransformedAst(out, *ast, frontend.GetResolver(), "test");
+    return out.str();
+}
+
 std::string BuildIR(std::istream& input, bool coreInput = false, const fs::path& moduleDir = {}, bool optimize = false) {
     TModuleSet mods;
     NSemantics::TNameResolver resolver(NQumir::NTest::TestTypes());
@@ -434,6 +457,7 @@ std::string BuildIR(std::istream& input, bool coreInput = false, const fs::path&
 class RegAst : public ::testing::TestWithParam<ProgCase> {};
 class RegExec : public ::testing::TestWithParam<ProgCase> {};
 class RegCoreLang : public ::testing::TestWithParam<ProgCase> {};
+class RegTransformedAst : public ::testing::TestWithParam<ProgCase> {};
 
 std::string ResultString(const std::expected<std::optional<std::string>, TError>& res) {
     if (!res) {
@@ -771,6 +795,34 @@ TEST_P(RegCoreLang, ExecTPDE) {
 }
 #endif
 
+TEST_P(RegTransformedAst, Dump) {
+    const fs::path relBase = fs::path("dump") / GetParam().base;
+    const fs::path src = fs::path(CasesDir / relBase).replace_extension(".oz");
+    const fs::path golden = fs::path(GoldensDir / relBase).replace_extension(".ast");
+
+    std::istringstream input(ReadAll(src));
+    std::string got = BuildTransformedAst(input, src.parent_path());
+
+    if (printOutput) {
+        std::cout << "=== Output TRANSFORMED AST for " << src << " ===\n";
+        std::cout << got << "\n";
+        std::cout << "=== End of output ===\n";
+    }
+
+    if (updateGoldens) {
+        WriteAll(golden, got);
+    }
+    if (!fs::exists(golden)) {
+        std::cerr << "Missing golden TRANSFORMED AST file: " << golden << "\n";
+        FAIL();
+    }
+    EXPECT_EQ(got, ReadAll(golden));
+
+    // The dump is a whole program, modules included: it dumps to itself.
+    std::istringstream dump(got);
+    EXPECT_EQ(BuildTransformedAst(dump, src.parent_path()), got);
+}
+
 INSTANTIATE_TEST_SUITE_P(
     RegProgAst,
     RegAst,
@@ -788,6 +840,12 @@ INSTANTIATE_TEST_SUITE_P(
     RegCoreLang,
     ::testing::ValuesIn(Collect(CasesDir / "corelang", ".oz")),
     [](const ::testing::TestParamInfo<ProgCase>& i){ return "CORE_" + NameFromPath(i.param.base); });
+
+INSTANTIATE_TEST_SUITE_P(
+    RegTransformedAstProg,
+    RegTransformedAst,
+    ::testing::ValuesIn(Collect(CasesDir / "dump", ".oz")),
+    [](const ::testing::TestParamInfo<ProgCase>& i){ return "DUMP_" + NameFromPath(i.param.base); });
 
 // `output` resolves only when the host imports System; an empty prelude leaves
 // core-lang with nothing imported.
