@@ -868,6 +868,8 @@ TListHandlerMap MakeDefaultHandlers() {
             bool used = false;
             bool cacheable = false;
             bool inlineFunction = false;
+            // What each attribute sets: `print` is the operator "print", a bare `extern` is (extern <name>).
+            std::unordered_set<std::string> attrsSeen;
             tok = ctx.Stream.Next();
             if (IsOp(tok, '(')) {
                 auto peek = ctx.Stream.Next();
@@ -879,6 +881,9 @@ TListHandlerMap MakeDefaultHandlers() {
                             auto attrName = co_await ParseName(ctx);
                             auto attrExpr = co_await ParseExpr(ctx);
                             co_await Expect(ctx, ')');
+                            if (!attrsSeen.insert(attrName).second) {
+                                co_return Error(attrTok, "duplicate or conflicting function attribute: (" + attrName + " ...)");
+                            }
                             if (attrName == "expect_after") {
                                 attrs.After = std::move(attrExpr);
                             } else if (attrName == "expect_before") {
@@ -904,6 +909,8 @@ TListHandlerMap MakeDefaultHandlers() {
                                 } else {
                                     co_return Error(attrTok, "expected symbol name in (extern ...) attribute");
                                 }
+                            } else if (attrName == "print" || attrName == "used" || attrName == "cacheable" || attrName == "inline") {
+                                co_return Error(attrTok, "function attribute " + attrName + " takes no value");
                             } else {
                                 co_return Error(attrTok, "unknown function attribute: (" + attrName + " ...)");
                             }
@@ -911,6 +918,9 @@ TListHandlerMap MakeDefaultHandlers() {
                             // `print`: the function is its argument type's printer
                             // (a unary "print" operator, dispatched by `вывод`).
                             // `extern`: external function bound to its own name.
+                            if (!attrsSeen.insert(attrTok.Name == "print" ? "operator" : attrTok.Name).second) {
+                                co_return Error(attrTok, "duplicate or conflicting function attribute: " + attrTok.Name);
+                            }
                             if (attrTok.Name == "print") {
                                 operatorName = "print";
                             } else if (attrTok.Name == "extern") {
@@ -922,6 +932,10 @@ TListHandlerMap MakeDefaultHandlers() {
                                 cacheable = true;
                             } else if (attrTok.Name == "inline") {
                                 inlineFunction = true;
+                            } else if (attrTok.Name == "expect_after" || attrTok.Name == "expect_before"
+                                || attrTok.Name == "operator" || attrTok.Name == "literal")
+                            {
+                                co_return Error(attrTok, "function attribute " + attrTok.Name + " needs a value: (" + attrTok.Name + " ...)");
                             } else {
                                 // A misspelled attribute, such as a contract, must not vanish.
                                 co_return Error(attrTok, "unknown function attribute: " + attrTok.Name);
