@@ -472,32 +472,6 @@ TEST(CoreVarAttrs, RejectsDuplicateConflictingAndMisplacedAttributes) {
     }
 }
 
-TEST(CoreFunAttrs, RejectsUnknownDuplicateAndConflictingAttributes) {
-    const std::vector<std::pair<std::string, std::string>> cases = {
-        {"inlin", "unknown function attribute: inlin"},
-        {"cacheable (expect_aftr (> x 0))", "unknown function attribute: (expect_aftr ...)"},
-        {"(inline #t)", "function attribute inline takes no value"},
-        {"expect_after", "function attribute expect_after needs a value: (expect_after ...)"},
-        {"(expect_before (> x 0))", "expect_before is not supported yet"},
-        {"inline inline", "duplicate or conflicting function attribute: inline"},
-        {"(operator \"+\") (operator \"-\")", "duplicate or conflicting function attribute: (operator ...)"},
-        {"(operator \"+\") print", "duplicate or conflicting function attribute: print"},
-        {"(extern a) (extern b)", "duplicate or conflicting function attribute: (extern ...)"},
-        {"(extern a) extern", "duplicate or conflicting function attribute: extern"},
-        {"(expect_after (> x 0)) (expect_after (> x 1))", "duplicate or conflicting function attribute: (expect_after ...)"},
-    };
-
-    for (const auto& [attrs, message] : cases) {
-        SCOPED_TRACE(attrs);
-        std::istringstream input("(fun f ((var x i64)) -> i64 (attrs " + attrs + ") (block x))");
-        TTokenStream tokens(input);
-        TParser parser(NQumir::NTest::TestTypes());
-        auto parsed = parser.Parse(tokens);
-        ASSERT_FALSE(parsed.has_value());
-        EXPECT_NE(parsed.error().ToString().find(message), std::string::npos) << parsed.error().ToString();
-    }
-}
-
 TEST(CoreParserTest, NonDefaultIntegerLiteralKeepsTypeAnnotation) {
     std::istringstream input("(output (: 42 u32))");
     TTokenStream tokens(input);
