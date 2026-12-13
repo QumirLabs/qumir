@@ -7,6 +7,7 @@
 
 #include <expected>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 namespace NQumir {
@@ -55,9 +56,15 @@ std::expected<TComposeResult, TError> LoadAndCompose(
     const std::vector<std::string>& searchPaths,
     const std::vector<std::string>& explicitModules = {});
 
-// Drops the source-module functions (with Origin) that no root reaches by name, so the
-// semantic passes skip them. Roots: `roots`, every other statement, and module operators,
-// literal suffixes, `used` functions and implicit callees of the passes. Returns the count.
+// The source-module functions (with Origin) that no root reaches by name. Roots: `roots`,
+// every other statement, `used` functions, implicit callees of the passes and, unless the AST
+// is `transformed` (which turns their uses into calls), module operators and literal suffixes.
+std::unordered_set<const NAst::TExpr*> UnreachableModuleFunctions(
+    const NAst::TExprPtr& composedAst,
+    const std::vector<std::string>& roots,
+    bool transformed);
+
+// Drops UnreachableModuleFunctions, so the semantic passes skip them. Returns the count.
 size_t DropUnreachableModuleFunctions(
     const NAst::TExprPtr& composedAst,
     const std::vector<std::string>& roots);

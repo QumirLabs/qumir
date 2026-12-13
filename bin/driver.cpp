@@ -8,6 +8,7 @@
 #include <qumir/ir/builder.h>
 #include <qumir/semantics/name_resolution/name_resolver.h>
 #include <qumir/frontend/frontend.h>
+#include <qumir/frontend/transformed_ast.h>
 #include <qumir/codegen/llvm/llvm_asm_printer.h>
 #include <qumir/codegen/llvm/llvm_backend.h>
 #include <qumir/codegen/llvm/llvm_codegen.h>
@@ -200,7 +201,11 @@ int GenerateAst(const std::string& inputFile, const std::string& outputFile, boo
         return 1;
     }
 
-    *out << ast;
+    if (transformed) {
+        NFrontend::PrintTransformedAst(*out, ast, frontend.GetResolver(), QUMIR_COMMIT);
+    } else {
+        *out << ast;
+    }
     return 0;
 }
 

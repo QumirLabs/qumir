@@ -26,6 +26,8 @@ class TPrinter;
 
 enum class ETypePrintMode {
     Required,
+    // Required, every literal, and the type of every `var` on its value.
+    Binders,
     All,
 };
 
@@ -51,6 +53,8 @@ struct TPrintOptions {
     TPrintExprFactory NodePrinters;
     TPrintTypeFactory TypePrinters;
     bool HideResolvedOrigins = true;
+    // Printed instead of the name in a node that declares, reads or assigns a variable.
+    const std::unordered_map<const TExpr*, std::string>* Names = nullptr;
 };
 
 class TPrinter {
@@ -86,6 +90,8 @@ private:
     bool ForceMultiline(const TExprPtr& expr) const;
     void PrintCompact(const TExprPtr& expr, bool allowTypeWrap, int level);
     bool ShouldWrapType(const TExprPtr& expr) const;
+    void PrintTyped(const TExprPtr& expr, const TTypePtr& type, int level);
+    const std::string& NameOf(const TExpr& node, const std::string& name) const;
     bool IsNonDefaultNumberLiteral(const TExprPtr& expr) const;
     void PrintFunctionType(const TFunctionType& type, int level, std::string_view head = "fun");
     void PrintStructType(const TStructType& type, int level);

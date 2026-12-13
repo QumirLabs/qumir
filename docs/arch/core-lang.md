@@ -1383,13 +1383,32 @@ The interpreter tool offers `--print-ast`, `--print-transformed-ast`,
 These are useful for understanding inferred types, specialization, and the
 effect of optimization.
 
+`qumirc --transformed-ast` is also an interface for tools, such as the Lean
+importer of qumirdb-lean. Its output is byte-for-byte reproducible, and it
+reads back as a core program whose transformed AST is the same text:
+
+- The first line is `;; transformed-ast 1 qumir <commit>`: the version of the
+  format, which goes up with every change of it, and the compiler's commit.
+- Every literal carries its type, `(: 1 i64)`, and the value of every `var`
+  carries the variable's type, `(var x = (: (call f) u32))`, unless it is a
+  cast to that type.
+- The variables of a function, parameters included, have distinct names, and
+  none has the name of a function, global or builtin that the output uses: a
+  variable that would collide is printed as `name_N`.
+- A `cast` or an operator is the builtin one. Where a function implements it
+  with `(operator ...)`, the output already has a `call` of that function.
+- The declarations of the source modules are part of the output, and their
+  `use` is not. A module function is left out unless the program reaches it
+  by name, directly or through other declarations, or it is `used` or called
+  by the compiler itself. Uses of operators and literal suffixes are calls by
+  then, so one that nothing calls is left out, as the compiled program has
+  no code for it.
+
 The core printer emits a canonical representation, not necessarily the
 original spelling. It escapes strings and characters, quotes names containing
 spaces, and prints generic value parameters as `(const Name Type)`. A named
 type may appear in its long `<named ...>` form. Annotations depend on the
-printer's type mode. External attributes print the selected native symbol;
-`used` and the ignored `expect_before` are not reproduced in the printed
-attribute list.
+printer's type mode. External attributes print the selected native symbol.
 
 Transformed output can contain compiler-generated lifetime operations such as
 `borrow`, `move`, `retain`, `own-literal`, `replace`, `destroy`,

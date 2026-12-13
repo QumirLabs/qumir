@@ -89,9 +89,31 @@ bool TPrinter::ShouldWrapType(const TExprPtr& expr) const {
         }
         return true;
     }
+    if (Options.TypeMode == ETypePrintMode::Binders
+        && (TMaybeNode<TNumberExpr>(expr) || TMaybeNode<TStringLiteralExpr>(expr)))
+    {
+        return true;
+    }
     return TMaybeType<TNamedType>(expr->Type)
         || TMaybeNode<TStructConstructExpr>(expr)
         || IsNonDefaultNumberLiteral(expr);
+}
+
+void TPrinter::PrintTyped(const TExprPtr& expr, const TTypePtr& type, int level) {
+    *Out << "(: ";
+    PrintExpr(expr, /*allowTypeWrap=*/false, level + 1);
+    Separator(level + 1);
+    PrintType(type, level + 1);
+    *Out << ')';
+}
+
+const std::string& TPrinter::NameOf(const TExpr& node, const std::string& name) const {
+    if (Options.Names) {
+        if (auto it = Options.Names->find(&node); it != Options.Names->end()) {
+            return it->second;
+        }
+    }
+    return name;
 }
 
 bool TPrinter::IsNonDefaultNumberLiteral(const TExprPtr& expr) const {
@@ -366,7 +388,7 @@ void TPrinter::PrintIfLike(std::string_view head, const TExprPtr& cond, const TE
 
 void TPrinter::PrintArrayAssign(TArrayAssignExpr& node, int level) {
     *Out << "(= ";
-    PrintIdentifier(node.Name);
+    PrintIdentifier(NameOf(node, node.Name));
     Separator(level + 1);
     PrintIndexVector(node.Indices(), level + 1);
     Separator(level + 1);
@@ -405,7 +427,7 @@ void TPrinter::PrintRepeat(TRepeatStmtExpr& node, int level) {
 
 void TPrinter::PrintFor(TForStmtExpr& node, int level) {
     *Out << "(for ";
-    PrintIdentifier(node.VarName);
+    PrintIdentifier(NameOf(node, node.VarName));
     Separator(level + 1);
     PrintExpr(node.From(), true, level + 1);
     Separator(level + 1);
@@ -428,11 +450,17 @@ void TPrinter::PrintTimes(TTimesStmtExpr& node, int level) {
 
 void TPrinter::PrintVar(TVarStmt& node, int level) {
     *Out << "(var ";
-    PrintIdentifier(node.Name);
+    PrintIdentifier(NameOf(node, node.Name));
     if (node.Init()) {
         *Out << " =";
         Space();
-        PrintExpr(node.Init(), true, level + 1);
+        const bool isCast = TMaybeNode<TCastExpr>(node.Init()) || TMaybeNode<TBitcastExpr>(node.Init());
+        // The variable's type, which differs from a reference initializer's; a cast to it says it already.
+        if (Options.TypeMode == ETypePrintMode::Binders && node.Type && !(isCast && node.Init()->Type == node.Type)) {
+            PrintTyped(node.Init(), node.Type, level + 1);
+        } else {
+            PrintExpr(node.Init(), true, level + 1);
+        }
     } else {
         Space();
         PrintType(node.Type, level);
@@ -481,6 +509,7 @@ void TPrinter::PrintFun(TFunDecl& node, int level) {
         || node.LiteralSuffix
         || node.Cacheable
         || node.Inline
+        || node.Used
         || node.IsExternal();
     if (hasAttrs) {
         Space();
@@ -492,6 +521,10 @@ void TPrinter::PrintFun(TFunDecl& node, int level) {
         if (node.Inline) {
             Separator(level + 2);
             *Out << "inline";
+        }
+        if (node.Used) {
+            Separator(level + 2);
+            *Out << "used";
         }
         if (node.LastAssert()) {
             Separator(level + 2);
@@ -849,12 +882,12 @@ struct TPrintExpr {
     }
 
     void Print(TIdentExpr& node) {
-        Printer.PrintIdentifier(node.Name);
+        Printer.PrintIdentifier(Printer.NameOf(node, node.Name));
     }
 
     void Print(TAssignExpr& node) {
         *Out << "(= ";
-        Printer.PrintIdentifier(node.Name);
+        Printer.PrintIdentifier(Printer.NameOf(node, node.Name));
         Printer.Separator(Frame.Level + 1);
         Printer.PrintExpr(node.Value, true, Frame.Level + 1);
         *Out << ')';
@@ -1252,11 +1285,7 @@ void TPrinter::PrintExpr(const TExprPtr& expr, bool allowTypeWrap, int level) {
             PrintCompact(expr, allowTypeWrap, level);
             return;
         }
-        *Out << "(: ";
-        PrintExpr(expr, /*allowTypeWrap=*/false, level + 1);
-        Separator(level + 1);
-        PrintType(expr->Type, level + 1);
-        *Out << ')';
+        PrintTyped(expr, expr->Type, level);
         return;
     }
 

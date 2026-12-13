@@ -22,6 +22,8 @@ target_link_libraries(qumiri PRIVATE PkgConfig::READLINE)
 target_compile_definitions(qumirc PRIVATE QUMIR_VERSION_STRING="${QUMIR_VERSION_STRING}")
 target_compile_definitions(qumiri PRIVATE QUMIR_VERSION_STRING="${QUMIR_VERSION_STRING}")
 
+target_compile_definitions(qumirc PRIVATE QUMIR_COMMIT="${QUMIR_GIT_COMMIT}")
+
 install(TARGETS qumiri qumirc
     RUNTIME DESTINATION ${QUMIR_PRIVATE_BINDIR}
     COMPONENT compiler)

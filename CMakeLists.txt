@@ -18,18 +18,39 @@ set(QUMIR_DEB_VERSION "${PROJECT_VERSION}-${QUMIR_BUILD_NUMBER}")
 # Only major.minor names the install tree, so patch releases replace files in place.
 set(QUMIR_RELEASE "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}")
 
+# The commit of this source tree, or "unknown". A tree without its own .git, such as an
+# unpacked tarball inside another work tree, must not take that tree's commit.
+set(QUMIR_GIT_COMMIT "unknown")
+execute_process(
+    COMMAND git rev-parse --show-toplevel HEAD --git-path logs/HEAD
+    WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    OUTPUT_VARIABLE git_rev_parse
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    ERROR_QUIET)
+string(REPLACE "\n" ";" git_rev_parse "${git_rev_parse}")
+list(LENGTH git_rev_parse git_rev_parse_lines)
+if(git_rev_parse_lines EQUAL 3)
+    list(GET git_rev_parse 0 git_toplevel)
+    file(REAL_PATH "${git_toplevel}" git_toplevel)
+    file(REAL_PATH "${CMAKE_CURRENT_SOURCE_DIR}" git_source_dir)
+    if(git_toplevel STREQUAL git_source_dir)
+        list(GET git_rev_parse 1 QUMIR_GIT_COMMIT)
+        # Configure again when HEAD moves, so qumirc --transformed-ast never names a stale commit.
+        list(GET git_rev_parse 2 git_head_log)
+        cmake_path(ABSOLUTE_PATH git_head_log BASE_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR})
+        if(EXISTS "${git_head_log}")
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${git_head_log}")
+        endif()
+    endif()
+endif()
+
 # Build number 0 means a working copy; anything else comes from CI and names a package.
 string(TIMESTAMP QUMIR_BUILD_DATE "%Y-%m-%d" UTC)
 if(QUMIR_BUILD_NUMBER STREQUAL "0")
     set(QUMIR_VERSION_STRING "dev,${QUMIR_BUILD_DATE}")
 else()
-    execute_process(
-        COMMAND git rev-parse --short=7 HEAD
-        WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
-        OUTPUT_VARIABLE QUMIR_GIT_SHA
-        OUTPUT_STRIP_TRAILING_WHITESPACE
-        ERROR_QUIET)
-    if(QUMIR_GIT_SHA)
+    if(NOT QUMIR_GIT_COMMIT STREQUAL "unknown")
+        string(SUBSTRING "${QUMIR_GIT_COMMIT}" 0 7 QUMIR_GIT_SHA)
         set(QUMIR_VERSION_STRING "${PROJECT_VERSION}-${QUMIR_BUILD_NUMBER},${QUMIR_GIT_SHA},${QUMIR_BUILD_DATE}")
     else()
         set(QUMIR_VERSION_STRING "${PROJECT_VERSION}-${QUMIR_BUILD_NUMBER},${QUMIR_BUILD_DATE}")
