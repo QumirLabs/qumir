@@ -243,8 +243,8 @@ bitcasts are low-level operations with separate representation rules; see
 | `/` | Floating-point division, including when both operands are integers |
 | `//`, `%` | Integer quotient and remainder |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Comparisons |
-| `!`, `&&`, `\|\|`, `xor` | Logical negation, conjunction, disjunction, exclusive-or |
-| `&`, `\|`, `^`, `<<`, `>>` | Integer bit operations and shifts |
+| `!`, `&&`, `\|\|` | Logical negation, conjunction, disjunction |
+| `&`, `\|`, `^`, `xor`, `<<`, `>>` | Integer bit operations and shifts |
 
 [Integers](core-semantics.md#integers) defines overflow, shifts, and division
 exactly.

@@ -60,8 +60,10 @@ An unannotated integer literal is `i64`, and a floating-point literal is
 `f64`. As an operand, an integer literal takes the type of the other operand
 when its value fits that type and otherwise stays `i64`: for a `u8` variable
 `a`, `(+ a 100)` is a `u8` and `(+ a 300)` is the `i64` 500. A floating-point
-literal takes the type of a float operand. As a call argument, a literal
-takes the parameter's type; a value that does not fit it is rejected.
+literal takes the type of a float operand. As a call argument, an integer
+literal takes the parameter's integer type, and a value that does not fit it is
+rejected; a floating-point literal converts as any float does (see
+[conversions](#conversions)).
 
 An integer literal annotated with a type that cannot hold it, such as
 `(: 300 u8)`, is undefined
@@ -93,10 +95,18 @@ lane by lane as and, or, and exclusive or. For `&&` and `||` see
 
 ## Conversions
 
-`cast` converts a value. An implicit conversion gives the same result as the
-`cast`. Implicit integer conversions keep every value (see
-[integer widths](core-lang.md#integer-widths)); integer to float is implicit
-too and can round, so an `i32` 16777217 assigned to an `f32` is 16777216.
+`cast` converts a value. An implicit conversion, in an assignment or a call
+argument, gives the same result as the `cast`. Implicit integer conversions
+keep every value (see [integer widths](core-lang.md#integer-widths)). Three
+other implicit conversions can lose information:
+
+- integer to float rounds: an `i32` 16777217 assigned to an `f32` is 16777216;
+- float to integer truncates: an `f64` 0.5 assigned to an `i64`, or passed
+  to an `i64` parameter, is 0;
+- number to `bool` is `(!= x 0)`: `(= b 2)` makes `b` `#t`.
+
+Whether the last two stay implicit is an open question
+([#352](https://github.com/QumirLabs/qumir/issues/352)).
 A conversion between builtin types cannot be overridden by an
 [`(operator "cast")` function](core-lang.md#operators-conversions-and-printers).
 
@@ -112,8 +122,7 @@ A conversion between builtin types cannot be overridden by an
 
 A float that is NaN or out of the target's range converts:
 
-- to `i128`: to the nearest of `MIN` and `MAX`; NaN gives 0;
-- to `i64`: the same, except on x86-64, where every such value gives `MIN`;
+- to `i64` and `i128`: to the nearest of `MIN` and `MAX`; NaN gives 0;
 - to any other integer type: undefined
   ([#288](https://github.com/QumirLabs/qumir/issues/288)).
 
@@ -137,8 +146,9 @@ Comparisons with a NaN operand are false, except `!=`, which is true.
 ## Evaluation order
 
 - The operands of an operator, the arguments of `call`, the field values of
-  `struct`, and the components of a multidimensional index `[i j]` are
-  evaluated left to right, each completely before the next.
+  `struct`, and the components of a multidimensional index `[i j]` (not yet:
+  [#344](https://github.com/QumirLabs/qumir/issues/344)) are evaluated left to right, each completely
+  before the next.
 - `output` evaluates and writes its arguments one at a time: each argument
   is written before the next is evaluated.
 - An assignment to an element, `(= a [i] v)`, evaluates the index before
@@ -224,8 +234,11 @@ The compiler differs from this page in these cases:
   ([#344](https://github.com/QumirLabs/qumir/issues/344)).
 - Vector integer `//` and `%` compile but fail at run time
   ([#348](https://github.com/QumirLabs/qumir/issues/348)).
-- `xor` on scalar `bool` is rejected, although the guide calls it logical
-  ([#346](https://github.com/QumirLabs/qumir/issues/346)).
+- On x86-64 a float to `i64` conversion of NaN or of a value out of range
+  gives `MIN` on the VM, LLVM, and TPDE
+  ([#354](https://github.com/QumirLabs/qumir/issues/354)).
+- Optimized LLVM code does not saturate vector lanes converted from float to
+  `i64` ([#353](https://github.com/QumirLabs/qumir/issues/353)).
 - LLVM code assumes more alignment than the table gives: a structure read
   through `<ptr S>` assumes 8 bytes
   ([#349](https://github.com/QumirLabs/qumir/issues/349)), a vector field is
