@@ -980,9 +980,8 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
                 size = sizeof(int64_t);
             }
             std::memcpy(&value, addr, size);
-            if (instr.Op == EVMOp::LdeS && size < sizeof(int64_t)) {
-                const int shift = 64 - 8 * static_cast<int>(size);
-                value = static_cast<int64_t>(static_cast<uint64_t>(value) << shift) >> shift;
+            if (instr.Op == EVMOp::LdeS) {
+                value = ExtendFromBytes(value, size, true);
             }
             assert(instr.Operands[0].Tmp.Idx >= 0);
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = value;
@@ -1206,14 +1205,10 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(lhs >> rhs);
             break;
         }
-        case EVMOp::IExt: {
-            const int shift = 64 - 8 * static_cast<int>(instr.ElementSizeInBytes());
-            const auto high = ReadOperand<uint64_t>(regs, instr.Operands[1]) << shift;
-            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = (instr.Format & TVMInstr::SignedElement)
-                ? std::bit_cast<int64_t>(high) >> shift
-                : std::bit_cast<int64_t>(high >> shift);
+        case EVMOp::IExt:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendFromBytes(ReadOperand<uint64_t>(regs, instr.Operands[1]),
+                instr.ElementSizeInBytes(), instr.Format & TVMInstr::SignedElement);
             break;
-        }
 
         case EVMOp::ICmpLTS: // <
             assert(instr.Operands[0].Tmp.Idx >= 0);

@@ -161,27 +161,17 @@ uint8_t ParamFormat(const TTypeTable& types, int typeId) {
         : TVMInstr::MakeFormat(3);
 }
 
+// Format whose element size is the size of a scalar type.
+uint8_t SizeFormat(const TTypeTable& types, int typeId) {
+    return TVMInstr::MakeFormat(std::countr_zero(static_cast<unsigned>(types.SizeInBytes(typeId))));
+}
+
 // IExt format of i8..i32 and u8..u32, none for other types.
 std::optional<uint8_t> NarrowFormat(const TTypeTable& types, int typeId) {
-    if (typeId < 0) {
+    if (typeId < 0 || NarrowIntegerBytes(types.GetKind(typeId)) == 0) {
         return std::nullopt;
     }
-    switch (types.GetKind(typeId)) {
-        case EKind::I8:
-        case EKind::I16:
-        case EKind::I32:
-        case EKind::U8:
-        case EKind::U16:
-        case EKind::U32:
-            break;
-        default:
-            return std::nullopt;
-    }
-    uint8_t format = TVMInstr::MakeFormat(std::countr_zero(static_cast<unsigned>(types.SizeInBytes(typeId))));
-    if (types.IsSigned(typeId)) {
-        format |= TVMInstr::SignedElement;
-    }
-    return format;
+    return SizeFormat(types, typeId) | (IsSignedNarrowInteger(types.GetKind(typeId)) ? TVMInstr::SignedElement : 0);
 }
 
 EKind ClassifyKind(int typeId, const TTypeTable& tt, NFFI::EStructKind& structKind) {
@@ -673,10 +663,12 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
         }
         const auto& source = instr.Operands[0];
         switch (instr.Op) {
+            case "/"_op:
+                // An unsigned quotient is no larger than its dividend.
+                return Module.Types.IsUnsigned(destType) ? std::nullopt : format;
             case "+"_op:
             case "-"_op:
             case "*"_op:
-            case "/"_op:
             case "neg"_op:
             case "~"_op:
             case "<<"_op:
@@ -691,9 +683,15 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
             case "mov"_op: {
                 // An immediate is extended at compile time; a bool becomes 0 or all ones of the type.
                 const int sourceType = OperandType(function, Module, source);
-                if (source.Type == TOperand::EType::Imm || sourceType == destType
-                    || (sourceType >= 0 && Module.Types.GetKind(sourceType) == EKind::I1))
-                {
+                if (source.Type == TOperand::EType::Imm || sourceType == destType || sourceType < 0) {
+                    return std::nullopt;
+                }
+                const auto sourceKind = Module.Types.GetKind(sourceType);
+                // A narrower value keeps its form unless a signed one becomes unsigned.
+                const size_t sourceBytes = NarrowIntegerBytes(sourceKind);
+                const bool widens = sourceBytes != 0 && sourceBytes < NarrowIntegerBytes(Module.Types.GetKind(destType))
+                    && (!IsSignedNarrowInteger(sourceKind) || IsSignedNarrowInteger(Module.Types.GetKind(destType)));
+                if (sourceKind == EKind::I1 || widens) {
                     return std::nullopt;
                 }
                 return format;
@@ -713,6 +711,15 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
             default:
                 return std::nullopt;
         }
+    };
+
+    // VM instructions that ins2vm and the IExt after it emit for one IR instruction.
+    auto vmInstrCount = [&](const TInstr& instr) -> size_t {
+        if (instr.Op == "prefetch"_op || aliasedParamLoad(instr)) {
+            return 0;
+        }
+        const bool awaitImm = instr.Op == "await"_op && instr.Operands[0].Type == TOperand::EType::Imm;
+        return 1 + awaitImm + extendFormat(instr).has_value();
     };
 
     auto& code = funcOut.VMCode;
@@ -736,13 +743,7 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                     usedTmps.insert(instr.Operands[i].Tmp.Idx);
                 }
             }
-            code.emplace_back(); // placeholder
-            if (instr.Op == "await"_op && instr.Operands[0].Type == TOperand::EType::Imm) {
-                code.emplace_back();
-            }
-            if (extendFormat(instr)) {
-                code.emplace_back();
-            }
+            code.resize(code.size() + vmInstrCount(instr)); // placeholders
         }
         labelToLastPC[block.Label.Idx] = code.size() - 1;
     }
@@ -842,11 +843,6 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
 
     auto is128 = [&](int typeId) -> bool {
         return Is128BitInteger(Module.Types, typeId);
-    };
-
-    // A shift count is masked with the width of the shifted type - 1, which Format gives.
-    auto shiftFormat = [&](int typeId) -> uint8_t {
-        return TVMInstr::MakeFormat(std::countr_zero(static_cast<unsigned>(Module.Types.SizeInBytes(typeId))));
     };
 
     auto isF32 = [&](int typeId) -> bool {
@@ -1023,8 +1019,7 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                 require(ins, 1, 1);
                 const int destType = typeId(ins.Dest);
                 // A bool is 0 or 1 in a register, so only the integer kinds sign-extend.
-                const auto destKind = Module.Types.GetKind(destType);
-                const bool narrowSigned = destKind == EKind::I8 || destKind == EKind::I16 || destKind == EKind::I32;
+                const bool narrowSigned = IsSignedNarrowInteger(Module.Types.GetKind(destType));
                 out.Op = is128(destType)
                     ? EVMOp::Lde128
                     : (narrowSigned ? EVMOp::LdeS : EVMOp::Lde);
@@ -1123,7 +1118,7 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                     throw std::runtime_error("Bitwise '<<' is not defined for float types");
                 }
                 out.Op = is128(typeId(out.Operands[0].Tmp)) ? EVMOp::IShl128 : EVMOp::IShl;
-                out.Format = shiftFormat(typeId(out.Operands[0].Tmp));
+                out.Format = SizeFormat(Module.Types, typeId(out.Operands[0].Tmp));
                 break;
             }
             case ">>"_op: {
@@ -1137,7 +1132,7 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                 } else {
                     out.Op = isSignedInteger(t) ? EVMOp::IShrS : EVMOp::IShrU;
                 }
-                out.Format = shiftFormat(t);
+                out.Format = SizeFormat(Module.Types, t);
                 break;
             }
             case '<'_op: {
@@ -1522,13 +1517,16 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
         for (size_t i = 0; i < block.Instrs.size(); ++i) {
             const size_t firstVMIndex = ptr - code.data();
             ins2vm(block, i, ptr);
-            if (auto format = extendFormat(block.Instrs[i])) {
-                auto& ext = *ptr++;
-                ext.Op = EVMOp::IExt;
-                ext.Operands[0] = block.Instrs[i].Dest;
-                ext.Operands[1] = block.Instrs[i].Dest;
-                ext.Format = *format;
+            if (ptr != code.data() + firstVMIndex) {
+                if (auto format = extendFormat(block.Instrs[i])) {
+                    auto& ext = *ptr++;
+                    ext.Op = EVMOp::IExt;
+                    ext.Operands[0] = block.Instrs[i].Dest;
+                    ext.Operands[1] = block.Instrs[i].Dest;
+                    ext.Format = *format;
+                }
             }
+            assert(static_cast<size_t>(ptr - code.data()) - firstVMIndex == vmInstrCount(block.Instrs[i]));
             if (!block.InstrDebugInfo.empty()) {
                 const size_t lastVMIndex = ptr - code.data();
                 funcOut.InstrDebugInfo.resize(lastVMIndex);

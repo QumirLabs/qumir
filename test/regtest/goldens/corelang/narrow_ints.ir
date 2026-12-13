@@ -359,9 +359,9 @@ function <main> () { ; void
     call output_double 
     arg imm(2,ptr to i8) 
     call output_string 
-    mov tmp(82,u64) = imm(-1,i64) 
-    arg tmp(82,u64) 
-    call tmp(83,f64) = u64_to_f64 
+    arg imm(1594541859,f32) 
+    call tmp(82,u64) = f32_to_u64 
+    i2f tmp(83,f64) = tmp(82,u64) 
     arg tmp(83,f64) 
     arg imm(0,i64) 
     arg imm(-1,i64) 
@@ -370,59 +370,94 @@ function <main> () { ; void
     call output_string 
     mov tmp(84,u64) = imm(-1,i64) 
     arg tmp(84,u64) 
-    call tmp(85,f32) = u64_to_f32 
-    mov tmp(86,f64) = tmp(85,f32) 
-    arg tmp(86,f64) 
+    call tmp(85,f64) = u64_to_f64 
+    arg tmp(85,f64) 
     arg imm(0,i64) 
     arg imm(-1,i64) 
     call output_double 
     arg imm(2,ptr to i8) 
     call output_string 
-    arg imm(5179929927769039281,f64) 
-    call tmp(87,u128) = f64_to_u128 
-    i2f tmp(88,f64) = tmp(87,u128) 
+    mov tmp(86,u64) = imm(-1,i64) 
+    arg tmp(86,u64) 
+    call tmp(87,f32) = u64_to_f32 
+    mov tmp(88,f64) = tmp(87,f32) 
     arg tmp(88,f64) 
     arg imm(0,i64) 
     arg imm(-1,i64) 
     call output_double 
     arg imm(2,ptr to i8) 
     call output_string 
-    mov tmp(89,u128) = imm(-1,i128) 
-    >> tmp(90,u128) = tmp(89,u128) imm(64,u128) 
-    mov tmp(91,i64) = tmp(90,u128) 
-    arg tmp(91,i64) 
+    arg imm(5179929927769039281,f64) 
+    call tmp(89,u128) = f64_to_u128 
+    i2f tmp(90,f64) = tmp(89,u128) 
+    arg tmp(90,f64) 
+    arg imm(0,i64) 
+    arg imm(-1,i64) 
+    call output_double 
+    arg imm(2,ptr to i8) 
+    call output_string 
+    mov tmp(91,u128) = imm(-1,i128) 
+    >> tmp(92,u128) = tmp(91,u128) imm(64,u128) 
+    mov tmp(93,i64) = tmp(92,u128) 
+    arg tmp(93,i64) 
     arg imm(0,i64) 
     call output_int64 
     arg imm(3,ptr to i8) 
     call output_string 
-    stre local(1,i32) imm(7,i32) 
-    lea tmp(92,ptr to i32) = local(1,i32) 
-    arg tmp(92,ptr to i32) 
-    call take_eight 
     arg imm(15,ptr to i8) 
     call output_string 
-    load tmp(93,i32) = local(1,i32) 
-    mov tmp(94,i64) = tmp(93,i32) 
-    arg tmp(94,i64) 
+    mov tmp(94,i128) = imm(-1,u64) 
+    >> tmp(95,i128) = tmp(94,i128) imm(1,i128) 
+    mov tmp(96,i64) = tmp(95,i128) 
+    arg tmp(96,i64) 
     arg imm(0,i64) 
     call output_int64 
     arg imm(2,ptr to i8) 
     call output_string 
-    load tmp(95,i32) = local(1,i32) 
-    < tmp(96,i1) = tmp(95,i32) imm(0,i32) 
-    arg tmp(96,i1) 
+    mov tmp(97,i128) = imm(-1,u32) 
+    mov tmp(98,i64) = tmp(97,i128) 
+    arg tmp(98,i64) 
+    arg imm(0,i64) 
+    call output_int64 
+    arg imm(3,ptr to i8) 
+    call output_string 
+    arg imm(16,ptr to i8) 
+    call output_string 
+    arg imm(0,f64) 
+    call tmp(99,i32) = ilogb 
+    < tmp(100,i1) = tmp(99,i32) imm(0,i32) 
+    arg tmp(100,i1) 
     call output_bool 
     arg imm(3,ptr to i8) 
     call output_string 
-    stre slot(155,u16) imm(65535,u16) 
-    load tmp(97,u16) = slot(155,u16) 
-    + tmp(98,u16) = tmp(97,u16) imm(2,u16) 
-    stre slot(155,u16) tmp(98,u16) 
-    arg imm(16,ptr to i8) 
+    stre local(1,i32) imm(7,i32) 
+    lea tmp(101,ptr to i32) = local(1,i32) 
+    arg tmp(101,ptr to i32) 
+    call take_eight 
+    arg imm(17,ptr to i8) 
     call output_string 
-    load tmp(99,u16) = slot(155,u16) 
-    mov tmp(100,i64) = tmp(99,u16) 
-    arg tmp(100,i64) 
+    load tmp(102,i32) = local(1,i32) 
+    mov tmp(103,i64) = tmp(102,i32) 
+    arg tmp(103,i64) 
+    arg imm(0,i64) 
+    call output_int64 
+    arg imm(2,ptr to i8) 
+    call output_string 
+    load tmp(104,i32) = local(1,i32) 
+    < tmp(105,i1) = tmp(104,i32) imm(0,i32) 
+    arg tmp(105,i1) 
+    call output_bool 
+    arg imm(3,ptr to i8) 
+    call output_string 
+    stre slot(159,u16) imm(65535,u16) 
+    load tmp(106,u16) = slot(159,u16) 
+    + tmp(107,u16) = tmp(106,u16) imm(2,u16) 
+    stre slot(159,u16) tmp(107,u16) 
+    arg imm(18,ptr to i8) 
+    call output_string 
+    load tmp(108,u16) = slot(159,u16) 
+    mov tmp(109,i64) = tmp(108,u16) 
+    arg tmp(109,i64) 
     arg imm(0,i64) 
     call output_int64 
     arg imm(3,ptr to i8) 
@@ -776,6 +811,20 @@ function f64_to_u64 (local(0)) { ; u64
     label: label(0)
     load tmp(0,f64) = local(0,f64) 
     f2i tmp(1,u64) = tmp(0,f64) 
+    stre local(1,u64) tmp(1,u64) 
+    jmp label(1) 
+  }
+  block {
+    label: label(1)
+    load tmp(2,u64) = local(1,u64) 
+    ret tmp(2,u64) 
+  }
+}
+function f32_to_u64 (local(0)) { ; u64
+  block {
+    label: label(0)
+    load tmp(0,f32) = local(0,f32) 
+    f2i tmp(1,u64) = tmp(0,f32) 
     stre local(1,u64) tmp(1,u64) 
     jmp label(1) 
   }

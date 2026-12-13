@@ -56,10 +56,17 @@
 
       ; unsigned 64- and 128-bit values convert to and from floats as unsigned
       (output "float:  " (cast (call f64_to_u64 1.0e19) f64)
+              " " (cast (call f32_to_u64 (: 1.0e19 f32)) f64)
               " " (call u64_to_f64 (cast -1 u64))
               " " (call u64_to_f32 (cast -1 u64))
               " " (cast (call f64_to_u128 2.0e38) f64)
               " " (cast (>> (cast (: -1 i128) u128) (: 64 u128)) i64) "\n")
+      ; an immediate widens to 128 bits by its own type
+      (output "wide:   " (cast (>> (cast (: -1 u64) i128) (: 1 i128)) i64)
+              " " (cast (cast (: -1 u32) i128) i64) "\n")
+
+      ; a native i32 result has no defined bits above its width; FP_ILOGB0 is negative
+      (output "native: " (< (call ilogb 0.0) (: 0 i32)) "\n")
 
       ; a local written through its address
       (var through i32)
@@ -95,7 +102,9 @@
   (fun f32_bits ((var x f32)) -> i32 (block (return (bitcast x i32))))
   (fun as_u32 ((var x i32)) -> u32 (block (return (bitcast x u32))))
   (fun f64_to_u64 ((var x f64)) -> u64 (block (return (cast x u64))))
+  (fun f32_to_u64 ((var x f32)) -> u64 (block (return (cast x u64))))
   (fun u64_to_f64 ((var x u64)) -> f64 (block (return (cast x f64))))
   (fun u64_to_f32 ((var x u64)) -> f32 (block (return (cast x f32))))
   (fun f64_to_u128 ((var x f64)) -> u128 (block (return (cast x u128))))
-  (fun take_eight ((var x <ref i32>)) (block (= x (- x (: 8 i32))))))
+  (fun take_eight ((var x <ref i32>)) (block (= x (- x (: 8 i32)))))
+  (fun ilogb ((var x f64)) -> i32 (attrs extern) (block)))
