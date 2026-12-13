@@ -4,6 +4,7 @@
 
 #include <qumir/ir/builder.h>
 #include <qumir/ir/debug_data.h>
+#include <qumir/ir/wrap_arith.h>
 #include <qumir/align.h>
 
 #include <memory>
@@ -1693,7 +1694,9 @@ llvm::Value* TLLVMCodeGen::GetOp(const TOperand& op, NIR::TModule& module)
                     std::bit_cast<float>(static_cast<uint32_t>(op.Imm.Value)));
             } else if (module.Types.IsInteger(op.Imm.TypeId)) {
                 auto* ty = GetTypeById(op.Imm.TypeId, module.Types, ctx);
-                return llvm::ConstantInt::get(ty, op.Imm.Value, module.Types.IsSigned(op.Imm.TypeId));
+                // A value out of the type's range would make a malformed APInt.
+                const auto value = ExtendToWord(module.Types.GetKind(op.Imm.TypeId), op.Imm.Value);
+                return llvm::ConstantInt::get(ty, value, module.Types.IsSigned(op.Imm.TypeId));
             } else if (op.Imm.TypeId == lowStringTypeId) {
                 // assume char* for now
                 int id = (int)op.Imm.Value;

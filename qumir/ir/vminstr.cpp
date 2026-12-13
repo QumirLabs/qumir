@@ -21,6 +21,7 @@ std::ostream& operator<<(std::ostream& os, EVMOp op) {
     case EVMOp::IShl: return os << "IShl";
     case EVMOp::IShrS: return os << "IShrS";
     case EVMOp::IShrU: return os << "IShrU";
+    case EVMOp::IExt: return os << "IExt";
     case EVMOp::ICmpLTS: return os << "ICmpLTS";
     case EVMOp::ICmpLTU: return os << "ICmpLTU";
     case EVMOp::ICmpGTS: return os << "ICmpGTS";
@@ -57,6 +58,8 @@ std::ostream& operator<<(std::ostream& os, EVMOp op) {
     case EVMOp::I2F32: return os << "I2F32";
     case EVMOp::B2F32: return os << "B2F32";
     case EVMOp::F2I32: return os << "F2I32";
+    case EVMOp::U2F32: return os << "U2F32";
+    case EVMOp::F2U32: return os << "F2U32";
     case EVMOp::FExt32: return os << "FExt32";
     case EVMOp::FTrunc64: return os << "FTrunc64";
     case EVMOp::Load: return os << "Load";
@@ -66,6 +69,8 @@ std::ostream& operator<<(std::ostream& os, EVMOp op) {
     case EVMOp::I2F: return os << "I2F";
     case EVMOp::B2F: return os << "B2F";
     case EVMOp::F2I: return os << "F2I";
+    case EVMOp::U2F: return os << "U2F";
+    case EVMOp::F2U: return os << "F2U";
     case EVMOp::Bitcast: return os << "Bitcast";
     case EVMOp::Jmp: return os << "Jmp";
     case EVMOp::Cmp: return os << "Cmp";
@@ -121,6 +126,7 @@ std::ostream& operator<<(std::ostream& os, EVMOp op) {
     case EVMOp::I2F128S: return os << "I2F128S";
     case EVMOp::I2F128U: return os << "I2F128U";
     case EVMOp::F2I128: return os << "F2I128";
+    case EVMOp::F2U128: return os << "F2U128";
     case EVMOp::Lde128: return os << "Lde128";
     case EVMOp::Ste128: return os << "Ste128";
     case EVMOp::ArgTmp128: return os << "ArgTmp128";

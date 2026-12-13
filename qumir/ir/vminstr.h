@@ -29,6 +29,7 @@ enum class EVMOp : uint8_t {
     IShl, // <<
     IShrS, // >> signed
     IShrU, // >> unsigned
+    IExt, // extend the low Format bytes, signed with SignedElement: a narrow value in its type
     ICmpLTS, // < signed
     ICmpLTU, // < unsigned
     ICmpGTS, // > signed
@@ -68,6 +69,8 @@ enum class EVMOp : uint8_t {
     I2F32, // int to f32
     B2F32, // bool to f32, true is -1.0 as in LLVM
     F2I32, // f32 to int
+    U2F32, // u64 to f32
+    F2U32, // f32 to u64
     FExt32, // f32 to f64
     FTrunc64, // f64 to f32
 
@@ -81,6 +84,8 @@ enum class EVMOp : uint8_t {
     I2F, // int to float
     B2F, // bool to f64, true is -1.0 as in LLVM
     F2I, // float to int
+    U2F, // u64 to float
+    F2U, // float to u64
     Bitcast,
 
     // control flow
@@ -142,6 +147,7 @@ enum class EVMOp : uint8_t {
     I2F128S,
     I2F128U,
     F2I128,
+    F2U128,
     Lde128,
     Ste128,
     ArgTmp128,

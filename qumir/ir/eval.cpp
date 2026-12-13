@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <cassert>
@@ -65,6 +66,19 @@ inline TInt NativeFloatToInt(TFloat value) {
         return minValue;
     }
     return static_cast<TInt>(value);
+}
+
+// Float to unsigned integer: exact in range, as fptoui. Out of range is not defined;
+// the VM saturates there and so never converts out of range in C++.
+template<typename TUInt, typename TFloat>
+inline TUInt FloatToUnsigned(TFloat value) {
+    if (!(value > 0)) {
+        return 0;
+    }
+    if (value >= std::ldexp(TFloat{1}, static_cast<int>(sizeof(TUInt) * 8))) {
+        return ~TUInt{0};
+    }
+    return static_cast<TUInt>(value);
 }
 
 template<typename Dest=int64_t>
@@ -636,6 +650,10 @@ ITypeErasedFuture* MakeCompletedValueFuture(uint64_t value) {
         regs.Get<__int128_t>(instr.Operands[0].Tmp.Idx) = NativeFloatToInt<__int128_t>(fval);
         break;
     }
+    case EVMOp::F2U128:
+        regs.Get<__int128_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<__int128_t>(
+            FloatToUnsigned<__uint128_t>(ReadOperand<double>(regs, instr.Operands[1])));
+        break;
     case EVMOp::Lde128: {
         void* addr = reinterpret_cast<void*>(ReadOperand<int64_t>(regs, instr.Operands[1]));
         __int128_t value = 0;
@@ -1170,22 +1188,30 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
         case EVMOp::IShl: {
             assert(instr.Operands[0].Tmp.Idx >= 0);
             auto lhs = ReadOperand<uint64_t>(regs, instr.Operands[1]);
-            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & 63;
+            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & (instr.ElementSizeInBytes() * 8 - 1);
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(lhs << rhs);
             break;
         }
         case EVMOp::IShrS: {
             assert(instr.Operands[0].Tmp.Idx >= 0);
             auto lhs = ReadOperand<int64_t>(regs, instr.Operands[1]);
-            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & 63;
+            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & (instr.ElementSizeInBytes() * 8 - 1);
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = lhs >> rhs;
             break;
         }
         case EVMOp::IShrU: {
             assert(instr.Operands[0].Tmp.Idx >= 0);
             auto lhs = ReadOperand<uint64_t>(regs, instr.Operands[1]);
-            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & 63;
+            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & (instr.ElementSizeInBytes() * 8 - 1);
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(lhs >> rhs);
+            break;
+        }
+        case EVMOp::IExt: {
+            const int shift = 64 - 8 * static_cast<int>(instr.ElementSizeInBytes());
+            const auto high = ReadOperand<uint64_t>(regs, instr.Operands[1]) << shift;
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = (instr.Format & TVMInstr::SignedElement)
+                ? std::bit_cast<int64_t>(high) >> shift
+                : std::bit_cast<int64_t>(high >> shift);
             break;
         }
 
@@ -1326,6 +1352,14 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = NativeFloatToInt<int64_t>(
                 ReadOperand<float>(regs, instr.Operands[1]));
             break;
+        case EVMOp::U2F32:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = FloatBits(
+                static_cast<float>(ReadOperand<uint64_t>(regs, instr.Operands[1])));
+            break;
+        case EVMOp::F2U32:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(
+                FloatToUnsigned<uint64_t>(ReadOperand<float>(regs, instr.Operands[1])));
+            break;
         case EVMOp::FExt32:
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(
                 static_cast<double>(ReadOperand<float>(regs, instr.Operands[1])));
@@ -1352,6 +1386,14 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ival;
             break;
         }
+        case EVMOp::U2F:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(
+                static_cast<double>(ReadOperand<uint64_t>(regs, instr.Operands[1])));
+            break;
+        case EVMOp::F2U:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(
+                FloatToUnsigned<uint64_t>(ReadOperand<double>(regs, instr.Operands[1])));
+            break;
 
         case EVMOp::INeg128:
         case EVMOp::IBitNot128:
@@ -1389,6 +1431,7 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
         case EVMOp::I2F128S:
         case EVMOp::I2F128U:
         case EVMOp::F2I128:
+        case EVMOp::F2U128:
         case EVMOp::Lde128:
         case EVMOp::Ste128:
             ExecInt128Op(regs, instr);
