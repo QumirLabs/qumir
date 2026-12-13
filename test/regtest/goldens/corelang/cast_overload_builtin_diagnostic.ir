@@ -1,0 +1,2 @@
+Error: operator "cast" overload 'bool_to_one' converts bool to i64: a cast between builtin types cannot be overloaded, call the function by name @ Line: 7, Byte: 3, Column: 3
+
