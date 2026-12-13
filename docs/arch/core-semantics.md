@@ -95,15 +95,17 @@ lane by lane as and, or, and exclusive or. For `&&` and `||` see
 
 ## Conversions
 
-`cast` converts a value. An implicit conversion, in an assignment or a call
-argument, gives the same result as the `cast`. Implicit integer conversions
+`cast` converts a value. An implicit conversion, in an assignment, a call
+argument, or a returned value, gives the same result as the `cast`. Implicit integer conversions
 keep every value (see [integer widths](core-lang.md#integer-widths)). Three
 other implicit conversions can lose information:
 
 - integer to float rounds: an `i32` 16777217 assigned to an `f32` is 16777216;
 - float to integer truncates: an `f64` 0.5 assigned to an `i64`, or passed
-  to an `i64` parameter, is 0;
-- number to `bool` is `(!= x 0)`: `(= b 2)` makes `b` `#t`.
+  to an `i64` parameter, is 0, and a `-> i64` function returning 2.75
+  returns 2;
+- number to `bool` is `(!= x 0)`: `(= b 2)` makes `b` `#t`, and so does
+  returning 2 from a `-> bool` function.
 
 Whether the last two stay implicit is an open question
 ([#352](https://github.com/QumirLabs/qumir/issues/352)).
