@@ -10,6 +10,7 @@ This guide starts with complete programs and builds toward structures,
 generic functions, SIMD vectors, and integration with a host application.
 It assumes basic programming knowledge, but no knowledge of Qumir's compiler
 internals. The examples use the runtime supplied by the command-line tools.
+[oz-lang semantics](core-semantics.md) defines exactly what operations compute.
 
 - [Your first program](#your-first-program)
 - [Reading the syntax](#reading-the-syntax)
@@ -150,9 +151,9 @@ expression, or `void` if it ends with a statement that produces no value.
 | `string` | Managed string |
 | `void` | No result, as for a procedure |
 
-An unannotated integer literal starts as `i64`, and a floating-point literal as
-`f64`; as a binary operand or call argument a literal adapts to the width of
-the other side, while an assignment needs an annotated literal. `f32` widens
+An unannotated literal has a default type and adapts to the other operand or
+to a parameter as [literals](core-semantics.md#literals) describes, while an
+assignment needs an annotated literal. `f32` widens
 to `f64` implicitly, while `f64` to `f32` needs an explicit `cast`. Use
 `(: expression type)` to give an expression a type annotation.
 This is especially useful for numeric literals and aggregate constructors.
@@ -176,11 +177,8 @@ a variable whose type is inferred. Initialize a scalar before reading it:
 declaration without an initializer does not promise a default value, and the
 compiler checks definite assignment.
 
-A `cast` from a float to a signed 64-bit integer truncates toward zero. For NaN
-and out-of-range values the result is platform-defined, and the VM and the JIT
-agree: on x86-64 both give `INT64_MIN`; on AArch64 the value saturates and NaN
-gives 0. A cast to `i128` saturates on every platform. Narrow, unsigned, and
-vector float-to-integer conversions are unchanged and still undefined out of range.
+[Conversions](core-semantics.md#conversions) defines every numeric `cast`,
+including a float outside an integer type's range.
 
 ### Integer widths
 
@@ -245,29 +243,28 @@ bitcasts are low-level operations with separate representation rules; see
 | `/` | Floating-point division, including when both operands are integers |
 | `//`, `%` | Integer quotient and remainder |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Comparisons |
-| `!`, `&&`, `\|\|`, `xor` | Logical negation, conjunction, disjunction, exclusive-or |
-| `&`, `\|`, `^`, `<<`, `>>` | Integer bit operations and shifts |
+| `!`, `&&`, `\|\|` | Logical negation, conjunction, disjunction |
+| `&`, `\|`, `^`, `xor`, `<<`, `>>` | Integer bit operations and shifts |
+
+[Integers](core-semantics.md#integers) defines overflow, shifts, and division
+exactly.
 
 ### Division
 
 `(/ 7 2)` produces `3.5`; `(// 7 2)` produces `3`; `(% 7 2)` produces `1`.
-Integer division truncates toward zero. The remainder has the dividend's
-sign: `(// -7 2)` is `-3`, and `(% -7 2)` is `-1`. Integer quotient and
-remainder respect the operands' signedness. Division never traps:
-`x // 0` and `x % 0` are 0, `MIN // -1` is `MIN`, and `MIN % -1` is 0.
-
-Most binary numeric operations convert operands to an appropriate common
-type. `/` produces `f64`, whereas `//` and `%` require integer operands.
+`(// -7 2)` is `-3`, and `(% -7 2)` is `-1`. `//` and `%` require integer
+operands. [Arithmetic](core-semantics.md#arithmetic) gives the rounding, the
+results of division by zero, and the [common type](core-semantics.md#operand-types)
+of mixed operands.
 
 The operators `+`, `-`, `*`, `/`, `//`, `&`, `|`, `^`, `&&`, `||`, and `xor`
 accept more than two arguments and group from left to right. For example,
 `(- 10 3 2)` means `(- (- 10 3) 2)` and produces `5`. Comparisons, shifts,
 and `%` take exactly two arguments.
 
-Scalar `&&` and `||` short-circuit: the second operand is evaluated only when
-needed. For example, `(&& (!= divisor 0) (> (// value divisor) 2))` skips the
-division when `divisor` is zero. Vector logic has different evaluation rules,
-explained under [SIMD vectors](#simd-vectors).
+`(&& (!= divisor 0) (> (// value divisor) 2))` skips the division when
+`divisor` is zero. [Evaluation order](core-semantics.md#evaluation-order) says
+which operands of `&&` and `||` are evaluated, for scalars and for vectors.
 
 ## Functions and control flow
 
@@ -577,6 +574,11 @@ are `readonly`, `writeonly`, and `mutable`; the default is readable and mutable,
 so nothing is printed for it. An output-only reference still needs to be
 assigned before its contents are read.
 
+Memory a function modifies through a reference, pointer, or array parameter
+must not be reached by any other path during the call, for example through a
+second parameter bound to the same variable. See
+[parameters and aliasing](core-semantics.md#parameters-and-aliasing).
+
 ### Pointers
 
 `<ptr T>` is a first-class raw pointer. It carries no array bounds, ownership,
@@ -620,7 +622,8 @@ Common pointer expressions are:
 Explicit `cast` supports pointer-to-pointer, pointer-to-integer, and
 integer-to-pointer conversions. Conversion from a typed pointer to
 `<ptr void>` may be implicit; the reverse requires an explicit cast.
-These operations do not validate storage, alignment, or bounds.
+These operations do not validate storage, alignment, or bounds; an access
+must be in bounds and [aligned](core-semantics.md#memory-access-and-alignment).
 
 Pointer and string-handle `bitcast` operations also support `i64` and `u64`
 as address carriers, including for a 32-bit target; this is a special rule
@@ -928,11 +931,10 @@ Here lanes 1 and 3 are true, so the mask is `2 + 8 = 10`. `shuffle` selects
 lanes by index; indices can be repeated or computed at runtime, and its index
 vector must have the same length as the input. Each index must be in range.
 
-Vector `!`, `&&`, and `||` compute lane-wise truth values. **Vector `&&` and
-`||` evaluate both operands**, unlike scalar short-circuit logic.
-`builtin::select` also evaluates both candidate vectors. It selects already
-computed values; it cannot protect an invalid load or division in an unselected
-lane. Use scalar control flow to avoid such operations.
+Vector `!`, `&&`, and `||` compute lane-wise truth values;
+[evaluation order](core-semantics.md#evaluation-order) says which operands they
+and `builtin::select` evaluate. Use scalar control flow to avoid an invalid
+load or division in an unselected lane.
 
 ### Vector intrinsics
 
@@ -982,10 +984,11 @@ For example, `<vec i32 2>`, `<vec i16 4>`, and `i64` all occupy eight bytes.
 Byte interpretation depends on the target representation; a round trip
 preserves the original bits.
 
-A boolean vector can be a bitcast **source**, with each lane represented by
-a byte containing 0 or 1. It cannot be a bitcast target. To form a boolean
-vector from numeric lanes, use a comparison or a numeric `cast` instead.
-Scalar `bool` and structures are outside this bitcast facility.
+A boolean vector can be a bitcast **source**, with the [lane
+bytes](core-semantics.md#conversions) the output shows. It cannot be a bitcast
+target. To form a boolean vector from numeric lanes, use a comparison or a
+numeric `cast` instead. Scalar `bool` and structures are outside this bitcast
+facility.
 
 ### Generic vector functions
 

@@ -270,6 +270,7 @@ User documentation (Russian), syntax, examples and the FAQ are in [QumirLabs/qum
 
 - [Architecture overview](docs/arch/overview.md)
 - [oz-lang tutorial and reference](docs/arch/core-lang.md)
+- [oz-lang semantics](docs/arch/core-semantics.md)
 - [Code style](docs/arch/codestyle.md)
 
 ## License
