@@ -9,10 +9,8 @@
   (fun start () -> i64
     (block (return 10)))
 
-  (fun bool_to_one ((var value bool)) -> i64 (attrs (operator "cast"))
-    (block
-      (if value (block (return 1)))
-      (return 0)))
+  (fun pair_to_i64 ((var p Pair)) -> i64 (attrs (operator "cast"))
+    (block (return (+ (field p a) (field p b)))))
 
   ;; Left out: the program adds no pairs, and an operator's uses are calls in the dump.
   (fun pair_add ((var x Pair) (var y Pair)) -> Pair (attrs (operator "+"))
