@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <iostream>
 #include <cassert>
@@ -65,6 +66,30 @@ inline TInt NativeFloatToInt(TFloat value) {
         return minValue;
     }
     return static_cast<TInt>(value);
+}
+
+// Float to unsigned integer: exact in range, as fptoui. Out of range is not defined;
+// the VM saturates there and so never converts out of range in C++.
+template<typename TUInt, typename TFloat>
+inline TUInt FloatToUnsigned(TFloat value) {
+    if (!(value > 0)) {
+        return 0;
+    }
+    if (value >= std::ldexp(TFloat{1}, static_cast<int>(sizeof(TUInt) * 8))) {
+        return ~TUInt{0};
+    }
+    return static_cast<TUInt>(value);
+}
+
+// The result of IExt and of the narrow twins: `value` extended from Format's width, as LLVM
+// extends a narrow integer; see extendFormat in vmcompiler.cpp.
+inline int64_t ExtendNarrow(const TVMInstr& instr, int64_t value) {
+    return ExtendFromBytes(value, instr.ElementSizeInBytes(), instr.Format & TVMInstr::SignedElement);
+}
+
+// Load, ECall and F2I extend their result only when Format is a narrow scalar (one lane).
+inline int64_t NarrowResult(const TVMInstr& instr, int64_t value) {
+    return (instr.Format & 0x3f) < 3 ? ExtendNarrow(instr, value) : value;
 }
 
 template<typename Dest=int64_t>
@@ -139,6 +164,16 @@ inline int64_t EvalAlu(TRegisterView regs, const TVMInstr& instr, T lambda) {
     } else {
         return static_cast<int64_t>(res);
     }
+}
+
+// The count is masked with a constant 63 in the 64-bit shifts and with the width - 1 in
+// their narrow twins.
+template<EVMOp Op>
+inline int64_t EvalShift(TRegisterView regs, const TVMInstr& instr, uint64_t mask) {
+    using TValue = std::conditional_t<Op == EVMOp::IShrS, int64_t, uint64_t>;
+    const auto value = ReadOperand<TValue>(regs, instr.Operands[1]);
+    const auto count = ReadOperand<uint64_t>(regs, instr.Operands[2]) & mask;
+    return std::bit_cast<int64_t>(Op == EVMOp::IShl ? value << count : value >> count);
 }
 
 template<typename T>
@@ -636,6 +671,10 @@ ITypeErasedFuture* MakeCompletedValueFuture(uint64_t value) {
         regs.Get<__int128_t>(instr.Operands[0].Tmp.Idx) = NativeFloatToInt<__int128_t>(fval);
         break;
     }
+    case EVMOp::F2U128:
+        regs.Get<__int128_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<__int128_t>(
+            FloatToUnsigned<__uint128_t>(ReadOperand<double>(regs, instr.Operands[1])));
+        break;
     case EVMOp::Lde128: {
         void* addr = reinterpret_cast<void*>(ReadOperand<int64_t>(regs, instr.Operands[1]));
         __int128_t value = 0;
@@ -962,9 +1001,8 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
                 size = sizeof(int64_t);
             }
             std::memcpy(&value, addr, size);
-            if (instr.Op == EVMOp::LdeS && size < sizeof(int64_t)) {
-                const int shift = 64 - 8 * static_cast<int>(size);
-                value = static_cast<int64_t>(static_cast<uint64_t>(value) << shift) >> shift;
+            if (instr.Op == EVMOp::LdeS) {
+                value = ExtendFromBytes(value, size, true);
             }
             assert(instr.Operands[0].Tmp.Idx >= 0);
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = value;
@@ -1009,6 +1047,9 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
                 std::memcpy(value, address, size);
             } else {
                 assert(false && "Invalid operand for load");
+            }
+            if (size < sizeof(int64_t)) {
+                regs.Get<int64_t>(dest.Tmp.Idx) = NarrowResult(instr, regs.Get<int64_t>(dest.Tmp.Idx));
             }
             break;
         }
@@ -1167,27 +1208,59 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
             assert(instr.Operands[0].Tmp.Idx >= 0);
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = EvalAlu<int64_t>(regs, instr, std::bit_xor<int64_t>{});
             break;
-        case EVMOp::IShl: {
+        case EVMOp::IShl:
             assert(instr.Operands[0].Tmp.Idx >= 0);
-            auto lhs = ReadOperand<uint64_t>(regs, instr.Operands[1]);
-            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & 63;
-            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(lhs << rhs);
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = EvalShift<EVMOp::IShl>(regs, instr, 63);
             break;
-        }
-        case EVMOp::IShrS: {
+        case EVMOp::IShrS:
             assert(instr.Operands[0].Tmp.Idx >= 0);
-            auto lhs = ReadOperand<int64_t>(regs, instr.Operands[1]);
-            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & 63;
-            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = lhs >> rhs;
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = EvalShift<EVMOp::IShrS>(regs, instr, 63);
             break;
-        }
-        case EVMOp::IShrU: {
+        case EVMOp::IShrU:
             assert(instr.Operands[0].Tmp.Idx >= 0);
-            auto lhs = ReadOperand<uint64_t>(regs, instr.Operands[1]);
-            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & 63;
-            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(lhs >> rhs);
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = EvalShift<EVMOp::IShrU>(regs, instr, 63);
             break;
-        }
+        case EVMOp::IExt:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendNarrow(instr, ReadOperand(regs, instr.Operands[1]));
+            break;
+        // Narrow twins are separate ops for speed (LCG loop, VM -O1): a Format test inside the
+        // 64-bit ops cost i64 +8%, a separate IExt after a narrow op cost i32 +17%.
+        // A narrow operand is extended already, so a right shift keeps that form.
+        case EVMOp::INegN:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendNarrow(instr,
+                WrapNeg<int64_t>(ReadOperand(regs, instr.Operands[1])));
+            break;
+        case EVMOp::IBitNotN:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendNarrow(instr, ~ReadOperand(regs, instr.Operands[1]));
+            break;
+        case EVMOp::IAddN:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendNarrow(instr,
+                EvalAlu<int64_t>(regs, instr, TWrapPlus<int64_t>{}));
+            break;
+        case EVMOp::ISubN:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendNarrow(instr,
+                EvalAlu<int64_t>(regs, instr, TWrapMinus<int64_t>{}));
+            break;
+        case EVMOp::IMulSN:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendNarrow(instr,
+                EvalAlu<int64_t>(regs, instr, TWrapMultiplies<int64_t>{}));
+            break;
+        case EVMOp::IDivSN:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendNarrow(instr,
+                EvalAlu<int64_t>(regs, instr, TDefinedDivides<int64_t>{}));
+            break;
+        case EVMOp::IShlN:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendNarrow(instr,
+                EvalShift<EVMOp::IShl>(regs, instr, instr.ElementSizeInBytes() * 8 - 1));
+            break;
+        case EVMOp::IShrSN:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = EvalShift<EVMOp::IShrS>(
+                regs, instr, instr.ElementSizeInBytes() * 8 - 1);
+            break;
+        case EVMOp::IShrUN:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = EvalShift<EVMOp::IShrU>(
+                regs, instr, instr.ElementSizeInBytes() * 8 - 1);
+            break;
 
         case EVMOp::ICmpLTS: // <
             assert(instr.Operands[0].Tmp.Idx >= 0);
@@ -1323,8 +1396,16 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
                 ReadOperand<int64_t>(regs, instr.Operands[1]) ? -1.0f : 0.0f);
             break;
         case EVMOp::F2I32:
-            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = NativeFloatToInt<int64_t>(
-                ReadOperand<float>(regs, instr.Operands[1]));
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = NarrowResult(instr, NativeFloatToInt<int64_t>(
+                ReadOperand<float>(regs, instr.Operands[1])));
+            break;
+        case EVMOp::U2F32:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = FloatBits(
+                static_cast<float>(ReadOperand<uint64_t>(regs, instr.Operands[1])));
+            break;
+        case EVMOp::F2U32:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(
+                FloatToUnsigned<uint64_t>(ReadOperand<float>(regs, instr.Operands[1])));
             break;
         case EVMOp::FExt32:
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(
@@ -1348,10 +1429,18 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
         case EVMOp::F2I: {
             assert(instr.Operands[0].Tmp.Idx >= 0);
             double fval = ReadOperand<double>(regs, instr.Operands[1]);
-            int64_t ival = NativeFloatToInt<int64_t>(fval);
+            int64_t ival = NarrowResult(instr, NativeFloatToInt<int64_t>(fval));
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ival;
             break;
         }
+        case EVMOp::U2F:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(
+                static_cast<double>(ReadOperand<uint64_t>(regs, instr.Operands[1])));
+            break;
+        case EVMOp::F2U:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(
+                FloatToUnsigned<uint64_t>(ReadOperand<double>(regs, instr.Operands[1])));
+            break;
 
         case EVMOp::INeg128:
         case EVMOp::IBitNot128:
@@ -1389,6 +1478,7 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
         case EVMOp::I2F128S:
         case EVMOp::I2F128U:
         case EVMOp::F2I128:
+        case EVMOp::F2U128:
         case EVMOp::Lde128:
         case EVMOp::Ste128:
             ExecInt128Op(regs, instr);
@@ -1431,7 +1521,7 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
 
             if (dstTmp >= 0) {
                 auto ret = (*func)(reinterpret_cast<const uint64_t*>(Runtime.Args.data()), Runtime.Args.size());
-                regs.Get<int64_t>(dstTmp) = structDst.value_or(static_cast<int64_t>(ret));
+                regs.Get<int64_t>(dstTmp) = structDst.value_or(NarrowResult(instr, static_cast<int64_t>(ret)));
             } else {
                 (*func)(reinterpret_cast<const uint64_t*>(Runtime.Args.data()), Runtime.Args.size());
             }

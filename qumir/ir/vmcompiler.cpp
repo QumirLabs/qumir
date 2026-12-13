@@ -2,6 +2,7 @@
 #include <qumir/align.h>
 #include <qumir/ir/type.h>
 #include <qumir/ir/vminstr.h>
+#include <qumir/ir/wrap_arith.h>
 #include <qumir/ir/passes/transforms/pipeline.h>
 
 #include <cassert>
@@ -158,6 +159,43 @@ uint8_t ParamFormat(const TTypeTable& types, int typeId) {
     return types.IsVector(typeId)
         ? VectorFormat(types, typeId)
         : TVMInstr::MakeFormat(3);
+}
+
+// The op that computes `op` in a narrow Format's width and extends its result: Load, ECall
+// and F2I read Format themselves; a copy becomes IExt; the ALU ops have narrow twins.
+EVMOp NarrowOp(EVMOp op) {
+    switch (op) {
+        case EVMOp::Mov:
+        case EVMOp::Bitcast:
+        case EVMOp::Trunc128: return EVMOp::IExt;
+        case EVMOp::INeg: return EVMOp::INegN;
+        case EVMOp::IBitNot: return EVMOp::IBitNotN;
+        case EVMOp::IAdd: return EVMOp::IAddN;
+        case EVMOp::ISub: return EVMOp::ISubN;
+        case EVMOp::IMulS: return EVMOp::IMulSN;
+        case EVMOp::IDivS: return EVMOp::IDivSN;
+        case EVMOp::IShl: return EVMOp::IShlN;
+        case EVMOp::IShrS: return EVMOp::IShrSN;
+        case EVMOp::IShrU: return EVMOp::IShrUN;
+        case EVMOp::Load:
+        case EVMOp::ECall:
+        case EVMOp::F2I:
+        case EVMOp::F2I32: return op;
+        default: throw std::runtime_error("VM: no op extends a narrow result of this op");
+    }
+}
+
+// Format of a NarrowOp for i8..i32 and u8..u32, none for other types.
+std::optional<uint8_t> NarrowFormat(const TTypeTable& types, int typeId) {
+    if (typeId < 0) {
+        return std::nullopt;
+    }
+    const auto kind = types.GetKind(typeId);
+    const size_t bytes = NarrowIntegerBytes(kind);
+    if (bytes == 0) {
+        return std::nullopt;
+    }
+    return TVMInstr::MakeFormat(std::countr_zero(bytes)) | (IsSignedNarrowInteger(kind) ? TVMInstr::SignedElement : 0);
 }
 
 EKind ClassifyKind(int typeId, const TTypeTable& tt, NFFI::EStructKind& structKind) {
@@ -602,6 +640,7 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
     std::unordered_map<int, size_t> paramOfLocal;
     std::vector<char> paramInFrame(params.Offsets.size());
     std::vector<char> paramStored(params.Offsets.size());
+    std::unordered_set<int> addressTaken; // locals used other than by load and stre
     for (size_t i = 0; i < params.Offsets.size(); ++i) {
         paramOfLocal[function.ArgLocals[i].Idx] = i;
         paramInFrame[i] = params.Kinds[i] == EArgKind::Struct || !function.LocalDebugInfo.empty();
@@ -611,6 +650,9 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
             for (int i = 0; i < instr.OperandCount; ++i) {
                 if (instr.Operands[i].Type != TOperand::EType::Local) {
                     continue;
+                }
+                if (instr.Op != "load"_op && !(instr.Op == "stre"_op && i == 0)) {
+                    addressTaken.insert(instr.Operands[i].Local.Idx);
                 }
                 auto it = paramOfLocal.find(instr.Operands[i].Local.Idx);
                 if (it == paramOfLocal.end()) {
@@ -631,6 +673,70 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
         }
         auto it = paramOfLocal.find(instr.Operands[0].Local.Idx);
         return it != paramOfLocal.end() && !paramInFrame[it->second] && !paramStored[it->second];
+    };
+    // A register holds a narrow integer sign- or zero-extended to 64 bits, as LLVM extends it.
+    // These results can leave that form, and a shift masks its count by the width, so their op
+    // gets this narrow Format and becomes NarrowOp of itself.
+    auto narrowOpFormat = [&](const TInstr& instr) -> std::optional<uint8_t> {
+        if (instr.Dest.Idx < 0) {
+            return std::nullopt;
+        }
+        const int destType = function.GetTmpType(instr.Dest.Idx);
+        const auto format = NarrowFormat(Module.Types, destType);
+        if (!format) {
+            return std::nullopt;
+        }
+        const auto& source = instr.Operands[0];
+        switch (instr.Op) {
+            case "/"_op:
+                // An unsigned quotient is no larger than its dividend.
+                return Module.Types.IsUnsigned(destType) ? std::nullopt : format;
+            case "+"_op:
+            case "-"_op:
+            case "*"_op:
+            case "neg"_op:
+            case "~"_op:
+            case "<<"_op:
+            case ">>"_op:
+            case "f2i"_op:
+                return format;
+            case "bitcast"_op:
+                // A vector source is read as one lane, which extends it already.
+                if (Module.Types.IsVector(OperandType(function, Module, source))) {
+                    return std::nullopt;
+                }
+                return format;
+            case "mov"_op: {
+                // An immediate is extended at compile time; a bool becomes 0 or all ones of the type.
+                const int sourceType = OperandType(function, Module, source);
+                if (source.Type == TOperand::EType::Imm || sourceType == destType || sourceType < 0) {
+                    return std::nullopt;
+                }
+                const auto sourceKind = Module.Types.GetKind(sourceType);
+                // A narrower value keeps its form unless a signed one becomes unsigned.
+                const size_t sourceBytes = NarrowIntegerBytes(sourceKind);
+                const bool widens = sourceBytes != 0 && sourceBytes < NarrowIntegerBytes(Module.Types.GetKind(destType))
+                    && (!IsSignedNarrowInteger(sourceKind) || IsSignedNarrowInteger(Module.Types.GetKind(destType)));
+                if (sourceKind == EKind::I1 || widens) {
+                    return std::nullopt;
+                }
+                return format;
+            }
+            case "load"_op:
+                // Through its address a local gets only the bytes of its width.
+                if (source.Type == TOperand::EType::Local && !addressTaken.contains(source.Local.Idx)) {
+                    return std::nullopt;
+                }
+                return format;
+            case "call"_op:
+                // A native result has no defined bits above its width.
+                if (source.Type == TOperand::EType::Imm && Module.SymIdToExtFuncIdx.contains(source.Imm.Value)) {
+                    return format;
+                }
+                return std::nullopt;
+            default:
+                return std::nullopt;
+        }
     };
 
     auto& code = funcOut.VMCode;
@@ -858,6 +964,10 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                 }
                 case TOperand::EType::Imm:
                     operand = ins.Operands[i].Imm;
+                    if (ins.Operands[i].Imm.TypeId >= 0) {
+                        operand.Imm.Value = ExtendToWord(
+                            Module.Types.GetKind(ins.Operands[i].Imm.TypeId), ins.Operands[i].Imm.Value);
+                    }
                     // A string literal immediate is its id; every instruction reads its address.
                     if (ins.Operands[i].Imm.TypeId == lowStringTypeId) {
                         const auto id = ins.Operands[i].Imm.Value;
@@ -929,8 +1039,7 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                 require(ins, 1, 1);
                 const int destType = typeId(ins.Dest);
                 // A bool is 0 or 1 in a register, so only the integer kinds sign-extend.
-                const auto destKind = Module.Types.GetKind(destType);
-                const bool narrowSigned = destKind == EKind::I8 || destKind == EKind::I16 || destKind == EKind::I32;
+                const bool narrowSigned = IsSignedNarrowInteger(Module.Types.GetKind(destType));
                 out.Op = is128(destType)
                     ? EVMOp::Lde128
                     : (narrowSigned ? EVMOp::LdeS : EVMOp::Lde);
@@ -1157,8 +1266,8 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                     out.Op = isF32(srcType) ? EVMOp::FExt32 : EVMOp::FTrunc64;
                 } else if (is128(dstType)) {
                     // A 128-bit literal carries its low half only, so an immediate
-                    // widens exactly like a 64-bit register does.
-                    const bool signExtend = isImm ? isSignedInteger(dstType) : isSignedInteger(srcType);
+                    // widens exactly like a 64-bit register of its type does.
+                    const bool signExtend = srcType < 0 || isSignedInteger(srcType);
                     if (is128(srcType) && !isImm) {
                         out.Op = EVMOp::Mov;
                         out.Format = TVMInstr::MakeFormat(4);
@@ -1192,8 +1301,13 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                         out.Op = EVMOp::IMulS;
                         out.Operands[2] = TUntypedImm{ones};
                     }
+                } else if (isImm) {
+                    out.Op = EVMOp::Cmov;
+                    if (dstType >= 0) {
+                        out.Operands[1].Imm.Value = ExtendToWord(Module.Types.GetKind(dstType), out.Operands[1].Imm.Value);
+                    }
                 } else {
-                    out.Op = isImm ? EVMOp::Cmov : EVMOp::Mov;
+                    out.Op = EVMOp::Mov;
                 }
                 break;
             }
@@ -1213,13 +1327,13 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                     }
                     out.Op = Module.Types.GetKind(srcType) == EKind::I1
                         ? EVMOp::B2F32
-                        : EVMOp::I2F32;
+                        : (Module.Types.GetKind(srcType) == EKind::U64 ? EVMOp::U2F32 : EVMOp::I2F32);
                 } else if (is128(srcType)) {
                     out.Op = isSignedInteger(srcType) ? EVMOp::I2F128S : EVMOp::I2F128U;
                 } else {
                     out.Op = Module.Types.GetKind(srcType) == EKind::I1
                         ? EVMOp::B2F
-                        : EVMOp::I2F;
+                        : (Module.Types.GetKind(srcType) == EKind::U64 ? EVMOp::U2F : EVMOp::I2F);
                 }
                 break;
             }
@@ -1231,14 +1345,19 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
             }
             case "f2i"_op: {
                 require(ins, 1, 1);
+                const int dstType = typeId(ins.Dest);
+                // Narrower unsigned results are exact through the signed 64-bit conversion.
+                const bool toU64 = dstType >= 0 && Module.Types.GetKind(dstType) == EKind::U64;
                 if (isF32(typeIdOp(ins.Operands[0]))) {
-                    if (is128(typeId(ins.Dest))) {
+                    if (is128(dstType)) {
                         // TODO: add an F2I128 variant that reads f32
                         throw std::runtime_error("VM: f32 to 128-bit integer conversion is not supported");
                     }
-                    out.Op = EVMOp::F2I32;
+                    out.Op = toU64 ? EVMOp::F2U32 : EVMOp::F2I32;
+                } else if (is128(dstType)) {
+                    out.Op = isSignedInteger(dstType) ? EVMOp::F2I128 : EVMOp::F2U128;
                 } else {
-                    out.Op = is128(typeId(ins.Dest)) ? EVMOp::F2I128 : EVMOp::F2I;
+                    out.Op = toU64 ? EVMOp::F2U : EVMOp::F2I;
                 }
                 break;
             }
@@ -1416,6 +1535,12 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
         for (size_t i = 0; i < block.Instrs.size(); ++i) {
             const size_t firstVMIndex = ptr - code.data();
             ins2vm(block, i, ptr);
+            if (auto format = narrowOpFormat(block.Instrs[i])) {
+                assert(ptr != code.data() + firstVMIndex);
+                auto& produced = code[firstVMIndex];
+                produced.Op = NarrowOp(produced.Op);
+                produced.Format = *format;
+            }
             if (!block.InstrDebugInfo.empty()) {
                 const size_t lastVMIndex = ptr - code.data();
                 funcOut.InstrDebugInfo.resize(lastVMIndex);

@@ -4,6 +4,7 @@
 
 #include <qumir/ir/builder.h>
 #include <qumir/ir/debug_data.h>
+#include <qumir/ir/wrap_arith.h>
 #include <qumir/align.h>
 
 #include <memory>
@@ -1691,9 +1692,13 @@ llvm::Value* TLLVMCodeGen::GetOp(const TOperand& op, NIR::TModule& module)
             } else if (module.Types.IsFloat(op.Imm.TypeId)) {
                 return llvm::ConstantFP::get(llvm::Type::getFloatTy(ctx),
                     std::bit_cast<float>(static_cast<uint32_t>(op.Imm.Value)));
+            } else if (op.Imm.TypeId == lowBoolTypeId) {
+                return llvm::ConstantInt::get(llvm::Type::getInt1Ty(ctx), op.Imm.Value != 0 ? 1 : 0, false);
             } else if (module.Types.IsInteger(op.Imm.TypeId)) {
                 auto* ty = GetTypeById(op.Imm.TypeId, module.Types, ctx);
-                return llvm::ConstantInt::get(ty, op.Imm.Value, module.Types.IsSigned(op.Imm.TypeId));
+                // A value out of the type's range would make a malformed APInt.
+                const auto value = ExtendToWord(module.Types.GetKind(op.Imm.TypeId), op.Imm.Value);
+                return llvm::ConstantInt::get(ty, value, module.Types.IsSigned(op.Imm.TypeId));
             } else if (op.Imm.TypeId == lowStringTypeId) {
                 // assume char* for now
                 int id = (int)op.Imm.Value;
@@ -1715,8 +1720,6 @@ llvm::Value* TLLVMCodeGen::GetOp(const TOperand& op, NIR::TModule& module)
 
                 str = irb->CreateGlobalString(module.StringLiterals[id], "strlit" + std::to_string(id));
                 return StringLiterals[id] = str;
-            } else if (op.Imm.TypeId == lowBoolTypeId) {
-                return llvm::ConstantInt::get(llvm::Type::getInt1Ty(ctx), op.Imm.Value != 0 ? 1 : 0, false);
             } else {
                 assert(op.Imm.TypeId >= 0 && "immediate TypeId must be assigned before LLVM lowering");
                 throw std::runtime_error("unsupported immediate typeId: " + std::to_string(op.Imm.TypeId));

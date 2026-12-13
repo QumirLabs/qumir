@@ -69,7 +69,9 @@ void ConstFold(TFunction& function, TModule& module) {
         return function.GetType(tmp) == OperandType(function, module, op);
     };
 
-    auto applyBinOp = [&](TOp op, auto v1, auto v2) -> std::optional<decltype(v1)> {
+    // Integer operands hold values of their declared width (see ExtendToWord); shift
+    // counts are masked with that width - 1, as in every backend.
+    auto applyBinOp = [&](TOp op, auto v1, auto v2, uint64_t shiftMask) -> std::optional<decltype(v1)> {
         using T = decltype(v1);
         // Integers wrap like the VM and LLVM backends; signed overflow is UB.
         if (op == "+"_op) {
@@ -103,11 +105,11 @@ void ConstFold(TFunction& function, TModule& module) {
             if (op == "^"_op) return v1 ^ v2;
             if (op == "<<"_op) {
                 auto lhs = static_cast<uint64_t>(v1);
-                auto shift = static_cast<uint64_t>(v2) & 63;
+                auto shift = static_cast<uint64_t>(v2) & shiftMask;
                 return static_cast<decltype(v1)>(lhs << shift);
             }
             if (op == ">>"_op) {
-                auto shift = static_cast<uint64_t>(v2) & 63;
+                auto shift = static_cast<uint64_t>(v2) & shiftMask;
                 return static_cast<decltype(v1)>(v1 >> shift);
             }
         }
@@ -151,7 +153,7 @@ void ConstFold(TFunction& function, TModule& module) {
                 return false;
             }
             auto v = std::bit_cast<int64_t>(~static_cast<uint64_t>(instr.Operands[0].Imm.Value));
-            replaceTmpWithOp(instr.Dest, TImm{v, destTypeId});
+            replaceTmpWithOp(instr.Dest, TImm{ExtendToWord(module.Types.GetKind(destTypeId), v), destTypeId});
             instr.Clear();
             return true;
         }
@@ -162,23 +164,31 @@ void ConstFold(TFunction& function, TModule& module) {
             if ((module.Types.IsInteger(instr.Operands[0].Imm.TypeId) || module.Types.IsPointer(instr.Operands[0].Imm.TypeId)) &&
                 (module.Types.IsInteger(instr.Operands[1].Imm.TypeId) || module.Types.IsPointer(instr.Operands[1].Imm.TypeId)))
             {
-                auto v1 = instr.Operands[0].Imm.Value;
-                auto v2 = instr.Operands[1].Imm.Value;
+                const auto destKind = module.Types.GetKind(destTypeId);
+                // As the backends read an operand: in its own width, then converted to the result type.
+                auto valueOf = [&](const TImm& imm) {
+                    return ExtendToWord(destKind, ExtendToWord(module.Types.GetKind(imm.TypeId), imm.Value));
+                };
+                auto v1 = valueOf(instr.Operands[0].Imm);
+                auto v2 = valueOf(instr.Operands[1].Imm);
+                const uint64_t shiftMask = module.Types.IsPointer(destTypeId)
+                    ? 63
+                    : module.Types.SizeInBytes(destTypeId) * 8 - 1;
                 int64_t v;
                 if (module.Types.IsUnsigned(destTypeId)) {
                     // Division and right shift differ by signedness, so an
                     // unsigned destination must fold in unsigned arithmetic.
-                    auto result = applyBinOp(op, static_cast<uint64_t>(v1), static_cast<uint64_t>(v2));
+                    auto result = applyBinOp(op, static_cast<uint64_t>(v1), static_cast<uint64_t>(v2), shiftMask);
                     if (!result) {
                         return false;
                     }
                     v = std::bit_cast<int64_t>(*result);
-                } else if (auto result = applyBinOp(op, v1, v2)) {
+                } else if (auto result = applyBinOp(op, v1, v2, shiftMask)) {
                     v = *result;
                 } else {
                     return false;
                 }
-                replaceTmpWithOp(instr.Dest, TImm{v, destTypeId});
+                replaceTmpWithOp(instr.Dest, TImm{ExtendToWord(destKind, v), destTypeId});
                 instr.Clear();
                 return true;
             }
@@ -189,7 +199,7 @@ void ConstFold(TFunction& function, TModule& module) {
                 if (module.Types.GetKind(destTypeId) == EKind::F32) {
                     auto v1 = std::bit_cast<float>(static_cast<uint32_t>(instr.Operands[0].Imm.Value));
                     auto v2 = std::bit_cast<float>(static_cast<uint32_t>(instr.Operands[1].Imm.Value));
-                    auto result = applyBinOp(op, v1, v2);
+                    auto result = applyBinOp(op, v1, v2, 0);
                     if (!result) {
                         return false;
                     }
@@ -197,7 +207,7 @@ void ConstFold(TFunction& function, TModule& module) {
                 } else {
                     double v1 = std::bit_cast<double>(instr.Operands[0].Imm.Value);
                     double v2 = std::bit_cast<double>(instr.Operands[1].Imm.Value);
-                    auto result = applyBinOp(op, v1, v2);
+                    auto result = applyBinOp(op, v1, v2, 0);
                     if (!result) {
                         return false;
                     }
