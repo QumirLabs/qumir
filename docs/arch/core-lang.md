@@ -1199,8 +1199,8 @@ reachable inline bodies and a bounded set of small helpers so callers can
 still optimize through them; marking a function `cacheable` is not a purity
 assertion or a promise that compilation will be skipped.
 
-Unknown bare attributes are currently ignored. Use the documented spellings;
-a misspelled attribute need not produce a diagnostic.
+An attribute that is not in this table is a compile error, so a misspelled
+one cannot vanish silently.
 
 ## Builtin operations
 

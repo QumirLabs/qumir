@@ -360,34 +360,6 @@ struct TFunAttrs {
     TExprPtr Before; // pre-condition (future)
 };
 
-TExpectedTask<TFunAttrs, TError, TLocation> ParseFunAttrs(TParserContext& context) {
-    co_await Expect(context, '(');
-    TFunAttrs attrs;
-    while (true) {
-        auto token = context.Stream.Next();
-        if (IsOp(token, ')')) {
-            break;
-        }
-        if (IsOp(token, '(')) {
-            // compound attr: (name expr)
-            auto name = co_await ParseName(context);
-            auto expr = co_await ParseExpr(context);
-            co_await Expect(context, ')');
-            if (name == "expect_after") {
-                attrs.After = std::move(expr);
-            } else if (name == "expect_before") {
-                attrs.Before = std::move(expr);
-            }
-            // unknown attrs silently ignored for forward compat
-        } else if (token.Type == TToken::Identifier) {
-            // simple attr: inline, etc. - ignored for now
-        } else {
-            co_return Error(token, "expected function attribute");
-        }
-    }
-    co_return attrs;
-}
-
 TAstTask ParseList(TParserContext& context, TLocation location) {
     auto headToken = context.Stream.Next();
     if (headToken.Type != TToken::Identifier && headToken.Type != TToken::Operator) {
@@ -932,12 +904,13 @@ TListHandlerMap MakeDefaultHandlers() {
                                 } else {
                                     co_return Error(attrTok, "expected symbol name in (extern ...) attribute");
                                 }
+                            } else {
+                                co_return Error(attrTok, "unknown function attribute: (" + attrName + " ...)");
                             }
                         } else if (attrTok.Type == TToken::Identifier) {
                             // `print`: the function is its argument type's printer
                             // (a unary "print" operator, dispatched by `вывод`).
                             // `extern`: external function bound to its own name.
-                            // Unknown simple attributes are ignored for forward compatibility.
                             if (attrTok.Name == "print") {
                                 operatorName = "print";
                             } else if (attrTok.Name == "extern") {
@@ -949,6 +922,9 @@ TListHandlerMap MakeDefaultHandlers() {
                                 cacheable = true;
                             } else if (attrTok.Name == "inline") {
                                 inlineFunction = true;
+                            } else {
+                                // A misspelled attribute, such as a contract, must not vanish.
+                                co_return Error(attrTok, "unknown function attribute: " + attrTok.Name);
                             }
                         } else {
                             co_return Error(attrTok, "expected function attribute");

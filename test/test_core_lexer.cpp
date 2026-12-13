@@ -472,6 +472,24 @@ TEST(CoreVarAttrs, RejectsDuplicateConflictingAndMisplacedAttributes) {
     }
 }
 
+TEST(CoreFunAttrs, RejectsUnknownAttributes) {
+    const std::vector<std::pair<std::string, std::string>> cases = {
+        {"inlin", "unknown function attribute: inlin"},
+        {"cacheable (expect_aftr (> x 0))", "unknown function attribute: (expect_aftr ...)"},
+        {"(inline #t)", "unknown function attribute: (inline ...)"},
+    };
+
+    for (const auto& [attrs, message] : cases) {
+        SCOPED_TRACE(attrs);
+        std::istringstream input("(fun f ((var x i64)) -> i64 (attrs " + attrs + ") (block x))");
+        TTokenStream tokens(input);
+        TParser parser(NQumir::NTest::TestTypes());
+        auto parsed = parser.Parse(tokens);
+        ASSERT_FALSE(parsed.has_value());
+        EXPECT_NE(parsed.error().ToString().find(message), std::string::npos) << parsed.error().ToString();
+    }
+}
+
 TEST(CoreParserTest, NonDefaultIntegerLiteralKeepsTypeAnnotation) {
     std::istringstream input("(output (: 42 u32))");
     TTokenStream tokens(input);
