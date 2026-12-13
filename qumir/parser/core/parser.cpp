@@ -357,36 +357,7 @@ TExpectedTask<std::monostate, TError, TLocation> SkipBalancedList(TParserContext
 
 struct TFunAttrs {
     TExprPtr After;  // LastAssert
-    TExprPtr Before; // pre-condition (future)
 };
-
-TExpectedTask<TFunAttrs, TError, TLocation> ParseFunAttrs(TParserContext& context) {
-    co_await Expect(context, '(');
-    TFunAttrs attrs;
-    while (true) {
-        auto token = context.Stream.Next();
-        if (IsOp(token, ')')) {
-            break;
-        }
-        if (IsOp(token, '(')) {
-            // compound attr: (name expr)
-            auto name = co_await ParseName(context);
-            auto expr = co_await ParseExpr(context);
-            co_await Expect(context, ')');
-            if (name == "expect_after") {
-                attrs.After = std::move(expr);
-            } else if (name == "expect_before") {
-                attrs.Before = std::move(expr);
-            }
-            // unknown attrs silently ignored for forward compat
-        } else if (token.Type == TToken::Identifier) {
-            // simple attr: inline, etc. - ignored for now
-        } else {
-            co_return Error(token, "expected function attribute");
-        }
-    }
-    co_return attrs;
-}
 
 TAstTask ParseList(TParserContext& context, TLocation location) {
     auto headToken = context.Stream.Next();
@@ -896,6 +867,8 @@ TListHandlerMap MakeDefaultHandlers() {
             bool used = false;
             bool cacheable = false;
             bool inlineFunction = false;
+            // What each attribute sets: `print` is the operator "print", a bare `extern` is (extern <name>).
+            std::unordered_set<std::string> attrsSeen;
             tok = ctx.Stream.Next();
             if (IsOp(tok, '(')) {
                 auto peek = ctx.Stream.Next();
@@ -907,10 +880,14 @@ TListHandlerMap MakeDefaultHandlers() {
                             auto attrName = co_await ParseName(ctx);
                             auto attrExpr = co_await ParseExpr(ctx);
                             co_await Expect(ctx, ')');
+                            if (!attrsSeen.insert(attrName).second) {
+                                co_return Error(attrTok, "duplicate or conflicting function attribute: (" + attrName + " ...)");
+                            }
                             if (attrName == "expect_after") {
                                 attrs.After = std::move(attrExpr);
                             } else if (attrName == "expect_before") {
-                                attrs.Before = std::move(attrExpr);
+                                // Nothing would check it: a precondition must not vanish silently.
+                                co_return Error(attrTok, "expect_before is not supported yet");
                             } else if (attrName == "operator") {
                                 auto str = TMaybeNode<TStringLiteralExpr>(attrExpr);
                                 if (!str) {
@@ -932,12 +909,18 @@ TListHandlerMap MakeDefaultHandlers() {
                                 } else {
                                     co_return Error(attrTok, "expected symbol name in (extern ...) attribute");
                                 }
+                            } else if (attrName == "print" || attrName == "used" || attrName == "cacheable" || attrName == "inline") {
+                                co_return Error(attrTok, "function attribute " + attrName + " takes no value");
+                            } else {
+                                co_return Error(attrTok, "unknown function attribute: (" + attrName + " ...)");
                             }
                         } else if (attrTok.Type == TToken::Identifier) {
                             // `print`: the function is its argument type's printer
                             // (a unary "print" operator, dispatched by `вывод`).
                             // `extern`: external function bound to its own name.
-                            // Unknown simple attributes are ignored for forward compatibility.
+                            if (!attrsSeen.insert(attrTok.Name == "print" ? "operator" : attrTok.Name).second) {
+                                co_return Error(attrTok, "duplicate or conflicting function attribute: " + attrTok.Name);
+                            }
                             if (attrTok.Name == "print") {
                                 operatorName = "print";
                             } else if (attrTok.Name == "extern") {
@@ -949,6 +932,13 @@ TListHandlerMap MakeDefaultHandlers() {
                                 cacheable = true;
                             } else if (attrTok.Name == "inline") {
                                 inlineFunction = true;
+                            } else if (attrTok.Name == "expect_before") {
+                                co_return Error(attrTok, "expect_before is not supported yet");
+                            } else if (attrTok.Name == "expect_after" || attrTok.Name == "operator" || attrTok.Name == "literal") {
+                                co_return Error(attrTok, "function attribute " + attrTok.Name + " needs a value: (" + attrTok.Name + " ...)");
+                            } else {
+                                // A misspelled attribute, such as a contract, must not vanish.
+                                co_return Error(attrTok, "unknown function attribute: " + attrTok.Name);
                             }
                         } else {
                             co_return Error(attrTok, "expected function attribute");

@@ -1189,7 +1189,6 @@ precedes the body. Multiple attributes can be combined:
 | `cacheable` | Mark a function for the compiler's native object-cache mechanism |
 | `inline` | Request LLVM `alwaysinline` for an ordinary definition |
 | `(expect_after expression)` | Check the function's postcondition on exit |
-| `(expect_before expression)` | Parsed for compatibility, but currently not applied |
 
 `inline` requires a body available to LLVM. At optimization level zero the
 attribute is retained without guaranteeing inlining. It does not change the
@@ -1199,8 +1198,9 @@ reachable inline bodies and a bounded set of small helpers so callers can
 still optimize through them; marking a function `cacheable` is not a purity
 assertion or a promise that compilation will be skipped.
 
-Unknown bare attributes are currently ignored. Use the documented spellings;
-a misspelled attribute need not produce a diagnostic.
+An attribute that is not in this table is a compile error, so a misspelled
+one cannot vanish silently. Preconditions are not supported yet:
+`(expect_before expression)` is an error too.
 
 ## Builtin operations
 
