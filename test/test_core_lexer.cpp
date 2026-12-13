@@ -478,6 +478,7 @@ TEST(CoreFunAttrs, RejectsUnknownDuplicateAndConflictingAttributes) {
         {"cacheable (expect_aftr (> x 0))", "unknown function attribute: (expect_aftr ...)"},
         {"(inline #t)", "function attribute inline takes no value"},
         {"expect_after", "function attribute expect_after needs a value: (expect_after ...)"},
+        {"(expect_before (> x 0))", "expect_before is not supported yet"},
         {"inline inline", "duplicate or conflicting function attribute: inline"},
         {"(operator \"+\") (operator \"-\")", "duplicate or conflicting function attribute: (operator ...)"},
         {"(operator \"+\") print", "duplicate or conflicting function attribute: print"},

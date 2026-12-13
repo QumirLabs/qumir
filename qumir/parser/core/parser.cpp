@@ -357,7 +357,6 @@ TExpectedTask<std::monostate, TError, TLocation> SkipBalancedList(TParserContext
 
 struct TFunAttrs {
     TExprPtr After;  // LastAssert
-    TExprPtr Before; // pre-condition (future)
 };
 
 TAstTask ParseList(TParserContext& context, TLocation location) {
@@ -887,7 +886,8 @@ TListHandlerMap MakeDefaultHandlers() {
                             if (attrName == "expect_after") {
                                 attrs.After = std::move(attrExpr);
                             } else if (attrName == "expect_before") {
-                                attrs.Before = std::move(attrExpr);
+                                // Nothing would check it: a precondition must not vanish silently.
+                                co_return Error(attrTok, "expect_before is not supported yet");
                             } else if (attrName == "operator") {
                                 auto str = TMaybeNode<TStringLiteralExpr>(attrExpr);
                                 if (!str) {
@@ -932,9 +932,9 @@ TListHandlerMap MakeDefaultHandlers() {
                                 cacheable = true;
                             } else if (attrTok.Name == "inline") {
                                 inlineFunction = true;
-                            } else if (attrTok.Name == "expect_after" || attrTok.Name == "expect_before"
-                                || attrTok.Name == "operator" || attrTok.Name == "literal")
-                            {
+                            } else if (attrTok.Name == "expect_before") {
+                                co_return Error(attrTok, "expect_before is not supported yet");
+                            } else if (attrTok.Name == "expect_after" || attrTok.Name == "operator" || attrTok.Name == "literal") {
                                 co_return Error(attrTok, "function attribute " + attrTok.Name + " needs a value: (" + attrTok.Name + " ...)");
                             } else {
                                 // A misspelled attribute, such as a contract, must not vanish.
