@@ -1401,8 +1401,7 @@ original spelling. It escapes strings and characters, quotes names containing
 spaces, and prints generic value parameters as `(const Name Type)`. A named
 type may appear in its long `<named ...>` form. Annotations depend on the
 printer's type mode. External attributes print the selected native symbol;
-`used` and the ignored `expect_before` are not reproduced in the printed
-attribute list.
+the ignored `expect_before` is not reproduced in the printed attribute list.
 
 Transformed output can contain compiler-generated lifetime operations such as
 `borrow`, `move`, `retain`, `own-literal`, `replace`, `destroy`,

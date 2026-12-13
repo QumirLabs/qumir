@@ -507,6 +507,7 @@ void TPrinter::PrintFun(TFunDecl& node, int level) {
         || node.LiteralSuffix
         || node.Cacheable
         || node.Inline
+        || node.Used
         || node.IsExternal();
     if (hasAttrs) {
         Space();
@@ -518,6 +519,10 @@ void TPrinter::PrintFun(TFunDecl& node, int level) {
         if (node.Inline) {
             Separator(level + 2);
             *Out << "inline";
+        }
+        if (node.Used) {
+            Separator(level + 2);
+            *Out << "used";
         }
         if (node.LastAssert()) {
             Separator(level + 2);

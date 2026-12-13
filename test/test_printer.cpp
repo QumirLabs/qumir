@@ -255,6 +255,14 @@ TEST(CoreParser, FnPtrRoundTrips) {
     }
 }
 
+TEST(CoreParser, FunAttributesRoundTrip) {
+    const char* source = "(fun f ((var x i64)) -> i64 (attrs cacheable inline used (operator \"+\")) (block x))";
+    auto expr = Parse(source);
+    ASSERT_NE(expr, nullptr);
+    auto printed = PrintAst(expr, MakeOptions());
+    EXPECT_EQ(printed, source);
+}
+
 TEST(ParserCustomNodes, UnknownFormErrors) {
     std::istringstream in("(mystery a b c)");
     TTokenStream ts(in);
