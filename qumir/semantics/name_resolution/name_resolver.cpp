@@ -285,6 +285,33 @@ std::string OverloadMangledName(const std::string& canonicalName, const TFunDecl
     return name;
 }
 
+// Anything but a named type has a cast the language defines. A generic parameter
+// counts too: it may stand for such a type.
+bool MayBeBuiltinType(const TTypePtr& type, const std::vector<TGenericParam>& genericParams) {
+    auto named = TMaybeType<TNamedType>(UnwrapReferenceType(type));
+    if (!named) {
+        return true;
+    }
+    return std::ranges::any_of(genericParams, [&](const TGenericParam& param) {
+        return param.Kind == TGenericParam::EKind::Type && param.Name == named.Cast()->Name;
+    });
+}
+
+// An overload would change the meaning of (cast x T) wherever its module is used.
+std::optional<std::string> BuiltinCastOverloadError(
+    const std::string& name,
+    const TTypePtr& from,
+    const TTypePtr& to,
+    const std::vector<TGenericParam>& genericParams)
+{
+    if (!MayBeBuiltinType(from, genericParams) || !MayBeBuiltinType(to, genericParams)) {
+        return std::nullopt;
+    }
+    return "operator \"cast\" overload '" + name + "' converts " + TypeDiagnosticName(from)
+        + " to " + TypeDiagnosticName(to)
+        + ": a cast between builtin types cannot be overloaded, call the function by name";
+}
+
 } // namespace
 
 TNameResolver::TNameResolver(NAst::TTypeFactory& types, const TNameResolverOptions& options)
@@ -1226,6 +1253,13 @@ std::optional<TError> TNameResolver::RegisterOperatorDecls(const NAst::TExprPtr&
         if (!fd) continue;
         auto fun = fd.Cast();
         if (!fun->OperatorName) continue;
+        if (*fun->OperatorName == "cast" && fun->Params.size() == 1) {
+            if (auto error = BuiltinCastOverloadError(
+                    fun->Name, fun->Params[0]->Type, fun->RetType, fun->GenericParams))
+            {
+                return TError(fun->Location, *error);
+            }
+        }
         if (!fun->GenericParams.empty()) {
             for (const auto& existing : GenericOperatorDecls) {
                 if (existing == fun) {
@@ -1517,6 +1551,9 @@ std::expected<bool, std::string> TNameResolver::ImportModule(const std::string& 
         if (fn.IsOp) {
             ImportedOperators.push_back(funDecl);
             if (fn.Name == "cast" && fn.ArgTypes.size() == 1) {
+                if (auto error = BuiltinCastOverloadError(fn.MangledName, fn.ArgTypes[0], fn.ReturnType, {})) {
+                    throw std::runtime_error("ImportModule('" + name + "'): " + *error);
+                }
                 std::string synthName = "__cast_" + TypeKey(fn.ArgTypes[0]) + "_" + TypeKey(fn.ReturnType);
                 DeclareFunction(synthName, funDecl);
                 ImportedCasts[{TypeKey(fn.ArgTypes[0]), TypeKey(fn.ReturnType)}] = synthName;

@@ -809,7 +809,11 @@ Unary operators take one parameter; unary minus uses the key `"neg"`.
 `(operator "cast")` registers a one-argument conversion to the function's
 return type. Registered conversions participate in implicit coercions and
 explicit `cast` expressions. A generic conversion may use the requested
-target type when resolving its specialization. `print` registers a
+target type when resolving its specialization. One side must be a named
+type: the language defines every cast between builtin types (numbers,
+`bool`, strings, pointers, vectors), and an overload of one is a compile
+error, so a `use` never changes what such a cast means. For another
+conversion, call a function by name. `print` registers a
 one-argument printer returning `void`, invoked by `output`.
 
 Operator and printer dispatch use types, so distinct function names do not
