@@ -55,6 +55,33 @@ private:
     std::vector<std::string> ModuleDependencies;
 };
 
+// A native module that registers a cast between two builtin types.
+class TBuiltinCastModule final : public IModule {
+public:
+    TBuiltinCastModule()
+        : Functions({TExternalFunction {
+            .Name = "cast",
+            .MangledName = "bool_to_one",
+            .ArgTypes = {NQumir::NTest::TestTypes().Make<TBoolType>()},
+            .ReturnType = NQumir::NTest::TestTypes().MakeInteger(),
+            .IsOp = true,
+        }})
+    { }
+
+    const std::string& Name() const override { return ModuleName; }
+    const std::vector<TExternalFunction>& ExternalFunctions() const override { return Functions; }
+    const std::vector<TExternalType>& ExternalTypes() const override { return Types; }
+    const std::vector<TLiteralSuffix>& LiteralSuffixes() const override { return Suffixes; }
+    const std::vector<std::string>& Dependencies() const override { return ModuleDependencies; }
+
+private:
+    std::string ModuleName = "SyntheticBuiltinCast";
+    std::vector<TExternalFunction> Functions;
+    std::vector<TExternalType> Types;
+    std::vector<TLiteralSuffix> Suffixes;
+    std::vector<std::string> ModuleDependencies;
+};
+
 TIntrusivePtr<TBlockExpr> MakeRoot(std::vector<TExprPtr> statements) {
     return MakeIntrusive<TBlockExpr>(TLocation{}, std::move(statements));
 }
@@ -652,6 +679,34 @@ TEST(ParametricTypes, RejectsAlphaEquivalentGenericOperatorOverloads) {
     auto nameResult = NTransform::FinalNameResolution(root, resolver);
     ASSERT_FALSE(nameResult.has_value());
     EXPECT_NE(nameResult.error().ToString().find("operator overload '+' has identical parameter types"), std::string::npos);
+}
+
+TEST(CastOverloads, RejectsCastBetweenBuiltinTypes) {
+    // The second one would cover bool -> i64 through T.
+    for (const char* source : {
+        R"__((block
+  (fun bool_to_one ((var b bool)) -> i64 (attrs (operator "cast"))
+    (block (return 1))))
+)__",
+        R"__((block
+  (pragma language overloads)
+  (fun any_to_one [T] ((var x T)) -> i64 (attrs (operator "cast"))
+    (block (return 1))))
+)__"})
+    {
+        auto root = ParseCore(source);
+        ASSERT_NE(root, nullptr);
+        TNameResolver resolver(NQumir::NTest::TestTypes(), {.AllowOverloads = true});
+        auto nameResult = NTransform::FinalNameResolution(root, resolver);
+        ASSERT_FALSE(nameResult.has_value()) << source;
+        EXPECT_NE(nameResult.error().ToString().find("a cast between builtin types cannot be overloaded"),
+            std::string::npos) << nameResult.error().ToString();
+    }
+
+    TBuiltinCastModule module;
+    TNameResolver resolver(NQumir::NTest::TestTypes());
+    resolver.RegisterModule(&module);
+    EXPECT_THROW(resolver.ImportModule(module.Name()), std::runtime_error);
 }
 
 TEST(ParametricTypes, PrefersParametricGenericOverBareGenericOverload) {
