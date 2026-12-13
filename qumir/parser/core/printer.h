@@ -4,7 +4,6 @@
 
 #include <functional>
 #include <iosfwd>
-#include <map>
 #include <memory>
 #include <set>
 #include <string>
@@ -27,7 +26,7 @@ class TPrinter;
 
 enum class ETypePrintMode {
     Required,
-    // Required, and every literal and the value of every `var`.
+    // Required, every literal, and the type of every `var` on its value.
     Binders,
     All,
 };
@@ -91,7 +90,7 @@ private:
     bool ForceMultiline(const TExprPtr& expr) const;
     void PrintCompact(const TExprPtr& expr, bool allowTypeWrap, int level);
     bool ShouldWrapType(const TExprPtr& expr) const;
-    void PrintTyped(const TExprPtr& expr, int level);
+    void PrintTyped(const TExprPtr& expr, const TTypePtr& type, int level);
     const std::string& NameOf(const TExpr& node, const std::string& name) const;
     bool IsNonDefaultNumberLiteral(const TExprPtr& expr) const;
     void PrintFunctionType(const TFunctionType& type, int level, std::string_view head = "fun");
@@ -123,9 +122,6 @@ std::string PrintAst(const TExprPtr& expr, const TPrintOptions& options = {});
 
 void PrintType(std::ostream& out, const TTypePtr& type, const TPrintOptions& options = {});
 std::string PrintType(const TTypePtr& type, const TPrintOptions& options = {});
-
-// Adds the named types that `expr` mentions, with the types of their fields, by name.
-void CollectNamedTypes(const TExprPtr& expr, std::map<std::string, const TNamedType*>& out);
 
 } // namespace NCore
 

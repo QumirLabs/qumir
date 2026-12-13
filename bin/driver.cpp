@@ -32,8 +32,6 @@
 #include <sys/wait.h>
 #include <thread>
 
-#include "qumir_commit.h"
-
 #ifdef _WIN32
 static constexpr std::string A_OUT = "a.exe";
 #else

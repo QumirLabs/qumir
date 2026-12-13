@@ -1,18 +1,42 @@
 ;; transformed-ast 1 qumir test
 (block
   (type Pair <struct (a i64) (b i64)>)
+  (type Unused <struct (z i64)>)
   (var calls = (: 0 i64))
+  (var base = (: (call start) i64))
   (fun <main> () -> i64
     (block
       (var p = (: (struct ((a (: 1 i64)) (b (: 2 i64)))) <named Pair>))
       (var one = (: (call bool_to_one (> (field (: p <named Pair>) b) (field (: p <named Pair>) a))) i64))
       (var add_1 = (: 3 i64))
-      (cleanup-exit (return (+ (+ (call pair_sum (: p <named Pair>)) one) add_1)))))
+      (cleanup-exit
+        (return
+          (+ (+ (+ (+ (call pair_sum (: p <named Pair>)) one) add_1) (call copy_sum (: p <named Pair>))) base)))))
+  (fun copy_sum ((var p <ref <named Pair>>)) -> i64
+    (block
+      (var copy = (: p <named Pair>))
+      (cleanup-exit (return (call pair_sum (: copy <named Pair>))))))
+  (fun start () -> i64
+    (block
+      (cleanup-exit (return (: 10 i64)))))
   (fun bool_to_one ((var value bool)) -> i64 (attrs
       (operator "cast"))
     (block
       (if value (block (cleanup-exit (return (: 1 i64)))))
       (cleanup-exit (return (: 0 i64)))))
+  (fun pair_add ((var x <named Pair>)
+      (var y <named Pair>)) -> <named Pair> (attrs
+      (operator "+"))
+    (block
+      (cleanup-exit
+        (return
+          (: (struct ((a (+ (field (: x <named Pair>) a) (field (: y <named Pair>) a)))
+                (b (+ (field (: x <named Pair>) b) (field (: y <named Pair>) b)))))
+            <named Pair>)))))
+  (fun exported ((var p <named Pair>)) -> i64 (attrs
+      used)
+    (block
+      (cleanup-exit (return (call add (field (: p <named Pair>) a) (: 1 i64))))))
   (fun pair_sum ((var p <named Pair>)) -> i64
     (block
       (= calls (+ calls (: 1 i64)))

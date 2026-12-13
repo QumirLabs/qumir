@@ -11,6 +11,8 @@
       (for i (: 0 i64) (: 2 i64) (: 1 i64) (block (= values [i] (* i (: 2 i64)))))
       (var ok = (: #t bool))
       (var half = (: 0.5 f64))
+      (var bits = (bitcast half u64))
+      (var wide = (cast x_1 i64))
       (if
         ok
         (block

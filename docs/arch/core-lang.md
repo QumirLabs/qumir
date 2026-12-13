@@ -1385,16 +1385,19 @@ reads back as a core program whose transformed AST is the same text:
 
 - The first line is `;; transformed-ast 1 qumir <commit>`: the version of the
   format, which goes up with every change of it, and the compiler's commit.
-- Every literal and the value of every `var` carry their type:
-  `(: 1 i64)`, `(var x = (: (call f) u32))`.
+- Every literal carries its type, `(: 1 i64)`, and the value of every `var`
+  carries the variable's type, `(var x = (: (call f) u32))`, unless it is a
+  cast to that type.
 - The variables of a function, parameters included, have distinct names, and
   none has the name of a function, global or builtin that the output uses: a
   variable that would collide is printed as `name_N`.
 - A `cast` or an operator is the builtin one. Where a function implements it
   with `(operator ...)`, the output already has a `call` of that function.
-- The declarations of the source modules that the program uses, directly or
-  through other declarations, are part of the output; the `use` of these
-  modules is not.
+- The declarations of the source modules are part of the output, and their
+  `use` is not. As in the compilation of a kernel, a module function is left
+  out unless the program reaches it by name, directly or through other
+  declarations, or it is an operator, a literal suffix, `used` or called by
+  the compiler itself.
 
 The core printer emits a canonical representation, not necessarily the
 original spelling. It escapes strings and characters, quotes names containing

@@ -15,6 +15,9 @@
         (block (= values [i] (* i 2))))
       (var ok = #t)
       (var half = 0.5)
+      ;; A cast prints its type: no (: ... u64) around it.
+      (var bits = (bitcast half u64))
+      (var wide = (cast x_1 i64))
       (if ok
         (block (= total (+ total (cast x_1 i64) (index values 2) (cast (* half 4.0) i64)))))
       (return (+ total (call apply (fnptr twice) x)))))

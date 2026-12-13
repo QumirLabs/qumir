@@ -795,6 +795,22 @@ TEST_P(RegCoreLang, ExecTPDE) {
 }
 #endif
 
+// Every compiling case dumps to a program that dumps to the same text.
+TEST_P(RegCoreLang, TransformedAstRoundTrip) {
+    const fs::path relBase = fs::path("corelang") / GetParam().base;
+    const fs::path src = fs::path(CasesDir / relBase).replace_extension(".oz");
+    const fs::path golden = fs::path(GoldensDir / relBase).replace_extension(".ir");
+
+    std::istringstream input(ReadAll(src));
+    std::string got = BuildTransformedAst(input, src.parent_path());
+    if (got.starts_with("Error")) {
+        ASSERT_TRUE(ReadAll(golden).starts_with("Error")) << got;
+        GTEST_SKIP() << "Diagnostic case";
+    }
+    std::istringstream dump(got);
+    EXPECT_EQ(BuildTransformedAst(dump, src.parent_path()), got);
+}
+
 TEST_P(RegTransformedAst, Dump) {
     const fs::path relBase = fs::path("dump") / GetParam().base;
     const fs::path src = fs::path(CasesDir / relBase).replace_extension(".oz");

@@ -14,7 +14,7 @@ constexpr int TransformedAstVersion = 1;
 
 // The transformed program as qumirc --transformed-ast prints it for tools (docs/arch/core-lang.md):
 // a header with the version and `commit`, a type on every literal and `var`, distinct names for the
-// variables of a function, and the declarations of the source modules that the program uses.
+// variables of a function, and the declarations of source modules that a kernel compile keeps.
 void PrintTransformedAst(
     std::ostream& out,
     const NAst::TExprPtr& program,

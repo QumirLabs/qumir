@@ -298,15 +298,15 @@ void ReachNames(TExpr* root, TReach& reach) {
 
 } // namespace
 
-size_t DropUnreachableModuleFunctions(
+std::unordered_set<const TExpr*> UnreachableModuleFunctions(
     const TExprPtr& composedAst,
     const std::vector<std::string>& roots)
 {
     auto block = TMaybeNode<TBlockExpr>(composedAst);
     if (!block) {
-        return 0;
+        return {};
     }
-    auto& stmts = block.Cast()->Stmts;
+    const auto& stmts = block.Cast()->Stmts;
 
     // A name reaches all module functions of that name, so overloads stay together.
     std::unordered_map<std::string_view, std::vector<TExpr*>> unreached;
@@ -349,8 +349,25 @@ size_t DropUnreachableModuleFunctions(
         ReachNames(node, reach);
     }
 
-    return std::erase_if(stmts, [&](const TExprPtr& stmt) {
-        return stmt->Origin && TMaybeNode<TFunDecl>(stmt) && !reached.contains(stmt.Get());
+    std::unordered_set<const TExpr*> unreachable;
+    for (const auto& stmt : stmts) {
+        if (stmt->Origin && TMaybeNode<TFunDecl>(stmt) && !reached.contains(stmt.Get())) {
+            unreachable.insert(stmt.Get());
+        }
+    }
+    return unreachable;
+}
+
+size_t DropUnreachableModuleFunctions(
+    const TExprPtr& composedAst,
+    const std::vector<std::string>& roots)
+{
+    auto unreachable = UnreachableModuleFunctions(composedAst, roots);
+    if (unreachable.empty()) {
+        return 0;
+    }
+    return std::erase_if(TMaybeNode<TBlockExpr>(composedAst).Cast()->Stmts, [&](const TExprPtr& stmt) {
+        return unreachable.contains(stmt.Get());
     });
 }
 

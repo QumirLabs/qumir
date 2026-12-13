@@ -99,11 +99,11 @@ bool TPrinter::ShouldWrapType(const TExprPtr& expr) const {
         || IsNonDefaultNumberLiteral(expr);
 }
 
-void TPrinter::PrintTyped(const TExprPtr& expr, int level) {
+void TPrinter::PrintTyped(const TExprPtr& expr, const TTypePtr& type, int level) {
     *Out << "(: ";
     PrintExpr(expr, /*allowTypeWrap=*/false, level + 1);
     Separator(level + 1);
-    PrintType(expr->Type, level + 1);
+    PrintType(type, level + 1);
     *Out << ')';
 }
 
@@ -454,8 +454,10 @@ void TPrinter::PrintVar(TVarStmt& node, int level) {
     if (node.Init()) {
         *Out << " =";
         Space();
-        if (Options.TypeMode == ETypePrintMode::Binders && node.Init()->Type) {
-            PrintTyped(node.Init(), level + 1);
+        const bool isCast = TMaybeNode<TCastExpr>(node.Init()) || TMaybeNode<TBitcastExpr>(node.Init());
+        // The variable's type, which differs from a reference initializer's; a cast to it says it already.
+        if (Options.TypeMode == ETypePrintMode::Binders && node.Type && !(isCast && node.Init()->Type == node.Type)) {
+            PrintTyped(node.Init(), node.Type, level + 1);
         } else {
             PrintExpr(node.Init(), true, level + 1);
         }
@@ -1283,7 +1285,7 @@ void TPrinter::PrintExpr(const TExprPtr& expr, bool allowTypeWrap, int level) {
             PrintCompact(expr, allowTypeWrap, level);
             return;
         }
-        PrintTyped(expr, level);
+        PrintTyped(expr, expr->Type, level);
         return;
     }
 
@@ -1314,10 +1316,6 @@ std::string PrintType(const TTypePtr& type, const TPrintOptions& options) {
     std::ostringstream out;
     PrintType(out, type, options);
     return out.str();
-}
-
-void CollectNamedTypes(const TExprPtr& expr, std::map<std::string, const TNamedType*>& out) {
-    NImpl::CollectTypesFromExpr(expr, out);
 }
 
 } // namespace NCore

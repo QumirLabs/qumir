@@ -1,8 +1,8 @@
 #include "transformed_ast.h"
 
+#include <qumir/frontend/compose.h>
 #include <qumir/parser/core/printer.h>
 
-#include <map>
 #include <ostream>
 #include <string>
 #include <tuple>
@@ -135,76 +135,20 @@ void PrintTransformedAst(
     const std::vector<TExprPtr> single{program};
     const auto& stmts = block ? block.Cast()->Stmts : single;
 
-    // The source modules composed into the program: their declarations are printed if the rest uses them.
-    std::unordered_set<std::string> composed;
-    for (const auto& stmt : stmts) {
-        if (auto use = TMaybeNode<TUseExpr>(stmt); use && use.Cast()->Resolved) {
-            composed.insert(use.Cast()->ModuleName);
-        }
-    }
-
+    // The module functions that the compiler of a kernel keeps, so the dump is that program.
+    const auto unreachable = UnreachableModuleFunctions(program, {});
     TNameWalk walk(resolver);
-    std::vector<std::unordered_set<std::string>> globals;
-    std::vector<std::vector<std::string>> types;
-    std::unordered_multimap<std::string, size_t> fromModules;
-    std::vector<bool> shown(stmts.size());
-    std::vector<size_t> work;
-    for (size_t i = 0; i < stmts.size(); ++i) {
-        const auto& stmt = stmts[i];
-        globals.push_back(walk.GlobalsOf(stmt));
-        std::map<std::string, const TNamedType*> named;
-        NCore::CollectNamedTypes(stmt, named);
-        auto& typeNames = types.emplace_back();
-        for (const auto& [name, _] : named) {
-            typeNames.push_back(name);
-        }
-        if (stmt->Origin && composed.contains(*stmt->Origin) && !TMaybeNode<TUseExpr>(stmt)) {
-            std::vector<std::string> names;
-            DeclaredNames(stmt, names);
-            if (auto type = TMaybeNode<TTypeDeclStmt>(stmt)) {
-                if (auto declared = TMaybeType<TNamedType>(type.Cast()->Type)) {
-                    names.push_back(declared.Cast()->Name);
-                }
-            }
-            for (const auto& name : names) {
-                fromModules.emplace(name, i);
-            }
-        } else {
-            shown[i] = true;
-            work.push_back(i);
-        }
-    }
-    while (!work.empty()) {
-        auto i = work.back();
-        work.pop_back();
-        auto reach = [&](const std::string& name) {
-            auto [begin, end] = fromModules.equal_range(name);
-            for (auto it = begin; it != end; ++it) {
-                if (!shown[it->second]) {
-                    shown[it->second] = true;
-                    work.push_back(it->second);
-                }
-            }
-        };
-        for (const auto& name : globals[i]) {
-            reach(name);
-        }
-        for (const auto& name : types[i]) {
-            reach(name);
-        }
-    }
-
     // No variable takes the name of a function, a global or a builtin of the printed program.
     std::unordered_set<std::string> reserved;
     std::vector<TExprPtr> printed;
-    for (size_t i = 0; i < stmts.size(); ++i) {
-        if (!shown[i]) {
+    for (const auto& stmt : stmts) {
+        if (unreachable.contains(stmt.Get())) {
             continue;
         }
-        printed.push_back(stmts[i]);
-        reserved.insert(globals[i].begin(), globals[i].end());
+        printed.push_back(stmt);
+        reserved.merge(walk.GlobalsOf(stmt));
         std::vector<std::string> names;
-        DeclaredNames(stmts[i], names);
+        DeclaredNames(stmt, names);
         reserved.insert(names.begin(), names.end());
     }
 
