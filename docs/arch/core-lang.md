@@ -10,6 +10,7 @@ This guide starts with complete programs and builds toward structures,
 generic functions, SIMD vectors, and integration with a host application.
 It assumes basic programming knowledge, but no knowledge of Qumir's compiler
 internals. The examples use the runtime supplied by the command-line tools.
+[oz-lang semantics](core-semantics.md) defines exactly what operations compute.
 
 - [Your first program](#your-first-program)
 - [Reading the syntax](#reading-the-syntax)
@@ -176,11 +177,9 @@ a variable whose type is inferred. Initialize a scalar before reading it:
 declaration without an initializer does not promise a default value, and the
 compiler checks definite assignment.
 
-A `cast` from a float to a signed 64-bit integer truncates toward zero. For NaN
-and out-of-range values the result is platform-defined, and the VM and the JIT
-agree: on x86-64 both give `INT64_MIN`; on AArch64 the value saturates and NaN
-gives 0. A cast to `i128` saturates on every platform. Narrow, unsigned, and
-vector float-to-integer conversions are unchanged and still undefined out of range.
+A `cast` from a float to an integer truncates toward zero. The result for NaN
+and for values outside the target type's range is not defined yet; see
+[conversions](core-semantics.md#conversions).
 
 ### Integer widths
 
@@ -247,6 +246,9 @@ bitcasts are low-level operations with separate representation rules; see
 | `==`, `!=`, `<`, `<=`, `>`, `>=` | Comparisons |
 | `!`, `&&`, `\|\|`, `xor` | Logical negation, conjunction, disjunction, exclusive-or |
 | `&`, `\|`, `^`, `<<`, `>>` | Integer bit operations and shifts |
+
+Integer `+`, `-`, `*`, and negation wrap around in the operand type, and a
+shift count is taken modulo the type's width; see [integers](core-semantics.md#integers).
 
 ### Division
 
@@ -577,6 +579,11 @@ are `readonly`, `writeonly`, and `mutable`; the default is readable and mutable,
 so nothing is printed for it. An output-only reference still needs to be
 assigned before its contents are read.
 
+Memory a function modifies through a reference, pointer, or array parameter
+must not be reached by any other path during the call, for example through a
+second parameter bound to the same variable. See
+[parameters and aliasing](core-semantics.md#parameters-and-aliasing).
+
 ### Pointers
 
 `<ptr T>` is a first-class raw pointer. It carries no array bounds, ownership,
@@ -620,7 +627,8 @@ Common pointer expressions are:
 Explicit `cast` supports pointer-to-pointer, pointer-to-integer, and
 integer-to-pointer conversions. Conversion from a typed pointer to
 `<ptr void>` may be implicit; the reverse requires an explicit cast.
-These operations do not validate storage, alignment, or bounds.
+These operations do not validate storage, alignment, or bounds; an access
+must be in bounds and [aligned](core-semantics.md#memory-access-and-alignment).
 
 Pointer and string-handle `bitcast` operations also support `i64` and `u64`
 as address carriers, including for a 32-bit target; this is a special rule
