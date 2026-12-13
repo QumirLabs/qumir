@@ -166,6 +166,16 @@ inline int64_t EvalAlu(TRegisterView regs, const TVMInstr& instr, T lambda) {
     }
 }
 
+// The count is masked with a constant 63 in the 64-bit shifts and with the width - 1 in
+// their narrow twins.
+template<EVMOp Op>
+inline int64_t EvalShift(TRegisterView regs, const TVMInstr& instr, uint64_t mask) {
+    using TValue = std::conditional_t<Op == EVMOp::IShrS, int64_t, uint64_t>;
+    const auto value = ReadOperand<TValue>(regs, instr.Operands[1]);
+    const auto count = ReadOperand<uint64_t>(regs, instr.Operands[2]) & mask;
+    return std::bit_cast<int64_t>(Op == EVMOp::IShl ? value << count : value >> count);
+}
+
 template<typename T>
 inline auto Alu128(TRegisterView regs, const TVMInstr& instr, T lambda) {
     return lambda(ReadOperand<__int128_t>(regs, instr.Operands[1]),
@@ -1198,31 +1208,23 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
             assert(instr.Operands[0].Tmp.Idx >= 0);
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = EvalAlu<int64_t>(regs, instr, std::bit_xor<int64_t>{});
             break;
-        case EVMOp::IShl: {
+        case EVMOp::IShl:
             assert(instr.Operands[0].Tmp.Idx >= 0);
-            auto lhs = ReadOperand<uint64_t>(regs, instr.Operands[1]);
-            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & 63;
-            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(lhs << rhs);
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = EvalShift<EVMOp::IShl>(regs, instr, 63);
             break;
-        }
-        case EVMOp::IShrS: {
+        case EVMOp::IShrS:
             assert(instr.Operands[0].Tmp.Idx >= 0);
-            auto lhs = ReadOperand<int64_t>(regs, instr.Operands[1]);
-            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & 63;
-            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = lhs >> rhs;
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = EvalShift<EVMOp::IShrS>(regs, instr, 63);
             break;
-        }
-        case EVMOp::IShrU: {
+        case EVMOp::IShrU:
             assert(instr.Operands[0].Tmp.Idx >= 0);
-            auto lhs = ReadOperand<uint64_t>(regs, instr.Operands[1]);
-            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & 63;
-            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(lhs >> rhs);
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = EvalShift<EVMOp::IShrU>(regs, instr, 63);
             break;
-        }
         case EVMOp::IExt:
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendNarrow(instr, ReadOperand(regs, instr.Operands[1]));
             break;
-        // Narrow twins: separate ops, so that the 64-bit ones do not test Format.
+        // Narrow twins are separate ops for speed (LCG loop, VM -O1): a Format test inside the
+        // 64-bit ops cost i64 +8%, a separate IExt after a narrow op cost i32 +17%.
         // A narrow operand is extended already, so a right shift keeps that form.
         case EVMOp::INegN:
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendNarrow(instr,
@@ -1247,25 +1249,18 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
             regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendNarrow(instr,
                 EvalAlu<int64_t>(regs, instr, TDefinedDivides<int64_t>{}));
             break;
-        // A narrow shift count is masked with the narrow width - 1.
-        case EVMOp::IShlN: {
-            auto lhs = ReadOperand<uint64_t>(regs, instr.Operands[1]);
-            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & (instr.ElementSizeInBytes() * 8 - 1);
-            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendNarrow(instr, std::bit_cast<int64_t>(lhs << rhs));
+        case EVMOp::IShlN:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = ExtendNarrow(instr,
+                EvalShift<EVMOp::IShl>(regs, instr, instr.ElementSizeInBytes() * 8 - 1));
             break;
-        }
-        case EVMOp::IShrSN: {
-            auto lhs = ReadOperand<int64_t>(regs, instr.Operands[1]);
-            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & (instr.ElementSizeInBytes() * 8 - 1);
-            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = lhs >> rhs;
+        case EVMOp::IShrSN:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = EvalShift<EVMOp::IShrS>(
+                regs, instr, instr.ElementSizeInBytes() * 8 - 1);
             break;
-        }
-        case EVMOp::IShrUN: {
-            auto lhs = ReadOperand<uint64_t>(regs, instr.Operands[1]);
-            auto rhs = ReadOperand<uint64_t>(regs, instr.Operands[2]) & (instr.ElementSizeInBytes() * 8 - 1);
-            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = std::bit_cast<int64_t>(lhs >> rhs);
+        case EVMOp::IShrUN:
+            regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = EvalShift<EVMOp::IShrU>(
+                regs, instr, instr.ElementSizeInBytes() * 8 - 1);
             break;
-        }
 
         case EVMOp::ICmpLTS: // <
             assert(instr.Operands[0].Tmp.Idx >= 0);

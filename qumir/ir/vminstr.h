@@ -30,7 +30,9 @@ enum class EVMOp : uint8_t {
     IShrS, // >> signed
     IShrU, // >> unsigned
     IExt, // copy extended from the low Format bytes, signed with SignedElement: a narrow value in its type
-    // Narrow twins: the op above with its result extended as IExt does.
+    // Narrow twins: the op above in Format's narrow width, its result extended as IExt does.
+    // Separate ops for speed (LCG loop, VM -O1): a Format test inside the 64-bit ops cost
+    // i64 +8%, and a separate IExt after a narrow op cost i32 +17%.
     INegN,
     IBitNotN,
     IAddN,
