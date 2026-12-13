@@ -29,7 +29,17 @@ enum class EVMOp : uint8_t {
     IShl, // <<
     IShrS, // >> signed
     IShrU, // >> unsigned
-    IExt, // extend the low Format bytes, signed with SignedElement: a narrow value in its type
+    IExt, // copy extended from the low Format bytes, signed with SignedElement: a narrow value in its type
+    // Narrow twins: the op above with its result extended as IExt does.
+    INegN,
+    IBitNotN,
+    IAddN,
+    ISubN,
+    IMulSN,
+    IDivSN,
+    IShlN,
+    IShrSN,
+    IShrUN,
     ICmpLTS, // < signed
     ICmpLTU, // < unsigned
     ICmpGTS, // > signed

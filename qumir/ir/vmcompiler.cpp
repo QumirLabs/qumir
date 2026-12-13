@@ -161,17 +161,41 @@ uint8_t ParamFormat(const TTypeTable& types, int typeId) {
         : TVMInstr::MakeFormat(3);
 }
 
-// Format whose element size is the size of a scalar type.
-uint8_t SizeFormat(const TTypeTable& types, int typeId) {
-    return TVMInstr::MakeFormat(std::countr_zero(static_cast<unsigned>(types.SizeInBytes(typeId))));
+// The op that computes `op` in a narrow Format's width and extends its result: Load, ECall
+// and F2I read Format themselves; a copy becomes IExt; the ALU ops have narrow twins.
+EVMOp NarrowOp(EVMOp op) {
+    switch (op) {
+        case EVMOp::Mov:
+        case EVMOp::Bitcast:
+        case EVMOp::Trunc128: return EVMOp::IExt;
+        case EVMOp::INeg: return EVMOp::INegN;
+        case EVMOp::IBitNot: return EVMOp::IBitNotN;
+        case EVMOp::IAdd: return EVMOp::IAddN;
+        case EVMOp::ISub: return EVMOp::ISubN;
+        case EVMOp::IMulS: return EVMOp::IMulSN;
+        case EVMOp::IDivS: return EVMOp::IDivSN;
+        case EVMOp::IShl: return EVMOp::IShlN;
+        case EVMOp::IShrS: return EVMOp::IShrSN;
+        case EVMOp::IShrU: return EVMOp::IShrUN;
+        case EVMOp::Load:
+        case EVMOp::ECall:
+        case EVMOp::F2I:
+        case EVMOp::F2I32: return op;
+        default: throw std::runtime_error("VM: no op extends a narrow result of this op");
+    }
 }
 
-// IExt format of i8..i32 and u8..u32, none for other types.
+// Format of a NarrowOp for i8..i32 and u8..u32, none for other types.
 std::optional<uint8_t> NarrowFormat(const TTypeTable& types, int typeId) {
-    if (typeId < 0 || NarrowIntegerBytes(types.GetKind(typeId)) == 0) {
+    if (typeId < 0) {
         return std::nullopt;
     }
-    return SizeFormat(types, typeId) | (IsSignedNarrowInteger(types.GetKind(typeId)) ? TVMInstr::SignedElement : 0);
+    const auto kind = types.GetKind(typeId);
+    const size_t bytes = NarrowIntegerBytes(kind);
+    if (bytes == 0) {
+        return std::nullopt;
+    }
+    return TVMInstr::MakeFormat(std::countr_zero(bytes)) | (IsSignedNarrowInteger(kind) ? TVMInstr::SignedElement : 0);
 }
 
 EKind ClassifyKind(int typeId, const TTypeTable& tt, NFFI::EStructKind& structKind) {
@@ -651,8 +675,9 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
         return it != paramOfLocal.end() && !paramInFrame[it->second] && !paramStored[it->second];
     };
     // A register holds a narrow integer sign- or zero-extended to 64 bits, as LLVM extends it.
-    // These results can leave that form, so an IExt follows them.
-    auto extendFormat = [&](const TInstr& instr) -> std::optional<uint8_t> {
+    // These results can leave that form, and a shift masks its count by the width, so their op
+    // gets this narrow Format and becomes NarrowOp of itself.
+    auto narrowOpFormat = [&](const TInstr& instr) -> std::optional<uint8_t> {
         if (instr.Dest.Idx < 0) {
             return std::nullopt;
         }
@@ -672,6 +697,7 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
             case "neg"_op:
             case "~"_op:
             case "<<"_op:
+            case ">>"_op:
             case "f2i"_op:
                 return format;
             case "bitcast"_op:
@@ -713,15 +739,6 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
         }
     };
 
-    // VM instructions that ins2vm and the IExt after it emit for one IR instruction.
-    auto vmInstrCount = [&](const TInstr& instr) -> size_t {
-        if (instr.Op == "prefetch"_op || aliasedParamLoad(instr)) {
-            return 0;
-        }
-        const bool awaitImm = instr.Op == "await"_op && instr.Operands[0].Type == TOperand::EType::Imm;
-        return 1 + awaitImm + extendFormat(instr).has_value();
-    };
-
     auto& code = funcOut.VMCode;
     code.resize(std::count(paramInFrame.begin(), paramInFrame.end(), true));
     std::unordered_set<int> usedTmps;
@@ -743,7 +760,10 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                     usedTmps.insert(instr.Operands[i].Tmp.Idx);
                 }
             }
-            code.resize(code.size() + vmInstrCount(instr)); // placeholders
+            code.emplace_back(); // placeholder
+            if (instr.Op == "await"_op && instr.Operands[0].Type == TOperand::EType::Imm) {
+                code.emplace_back();
+            }
         }
         labelToLastPC[block.Label.Idx] = code.size() - 1;
     }
@@ -1118,7 +1138,6 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                     throw std::runtime_error("Bitwise '<<' is not defined for float types");
                 }
                 out.Op = is128(typeId(out.Operands[0].Tmp)) ? EVMOp::IShl128 : EVMOp::IShl;
-                out.Format = SizeFormat(Module.Types, typeId(out.Operands[0].Tmp));
                 break;
             }
             case ">>"_op: {
@@ -1132,7 +1151,6 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
                 } else {
                     out.Op = isSignedInteger(t) ? EVMOp::IShrS : EVMOp::IShrU;
                 }
-                out.Format = SizeFormat(Module.Types, t);
                 break;
             }
             case '<'_op: {
@@ -1517,16 +1535,12 @@ void TVMCompiler::CompileUltraLow(const TFunction& function, TExecFunc& funcOut)
         for (size_t i = 0; i < block.Instrs.size(); ++i) {
             const size_t firstVMIndex = ptr - code.data();
             ins2vm(block, i, ptr);
-            if (ptr != code.data() + firstVMIndex) {
-                if (auto format = extendFormat(block.Instrs[i])) {
-                    auto& ext = *ptr++;
-                    ext.Op = EVMOp::IExt;
-                    ext.Operands[0] = block.Instrs[i].Dest;
-                    ext.Operands[1] = block.Instrs[i].Dest;
-                    ext.Format = *format;
-                }
+            if (auto format = narrowOpFormat(block.Instrs[i])) {
+                assert(ptr != code.data() + firstVMIndex);
+                auto& produced = code[firstVMIndex];
+                produced.Op = NarrowOp(produced.Op);
+                produced.Format = *format;
             }
-            assert(static_cast<size_t>(ptr - code.data()) - firstVMIndex == vmInstrCount(block.Instrs[i]));
             if (!block.InstrDebugInfo.empty()) {
                 const size_t lastVMIndex = ptr - code.data();
                 funcOut.InstrDebugInfo.resize(lastVMIndex);

@@ -63,7 +63,9 @@
               " " (cast (>> (cast (: -1 i128) u128) (: 64 u128)) i64) "\n")
       ; an immediate widens to 128 bits by its own type
       (output "wide:   " (cast (>> (cast (: -1 u64) i128) (: 1 i128)) i64)
-              " " (cast (cast (: -1 u32) i128) i64) "\n")
+              " " (cast (cast (: -1 u32) i128) i64)
+              " " (cast (cast (>> (cast (: -1 i128) u128) (: 1 u128)) u8) i64)
+              " " (cast (cast (>> (cast (: -1 i128) u128) (: 1 u128)) i8) i64) "\n")
 
       ; a native i32 result has no defined bits above its width; FP_ILOGB0 is negative
       (output "native: " (< (call ilogb 0.0) (: 0 i32)) "\n")

@@ -419,45 +419,63 @@ function <main> () { ; void
     arg tmp(98,i64) 
     arg imm(0,i64) 
     call output_int64 
+    arg imm(2,ptr to i8) 
+    call output_string 
+    mov tmp(99,u128) = imm(-1,i128) 
+    >> tmp(100,u128) = tmp(99,u128) imm(1,u128) 
+    mov tmp(101,u8) = tmp(100,u128) 
+    mov tmp(102,i64) = tmp(101,u8) 
+    arg tmp(102,i64) 
+    arg imm(0,i64) 
+    call output_int64 
+    arg imm(2,ptr to i8) 
+    call output_string 
+    mov tmp(103,u128) = imm(-1,i128) 
+    >> tmp(104,u128) = tmp(103,u128) imm(1,u128) 
+    mov tmp(105,i8) = tmp(104,u128) 
+    mov tmp(106,i64) = tmp(105,i8) 
+    arg tmp(106,i64) 
+    arg imm(0,i64) 
+    call output_int64 
     arg imm(3,ptr to i8) 
     call output_string 
     arg imm(16,ptr to i8) 
     call output_string 
     arg imm(0,f64) 
-    call tmp(99,i32) = ilogb 
-    < tmp(100,i1) = tmp(99,i32) imm(0,i32) 
-    arg tmp(100,i1) 
+    call tmp(107,i32) = ilogb 
+    < tmp(108,i1) = tmp(107,i32) imm(0,i32) 
+    arg tmp(108,i1) 
     call output_bool 
     arg imm(3,ptr to i8) 
     call output_string 
     stre local(1,i32) imm(7,i32) 
-    lea tmp(101,ptr to i32) = local(1,i32) 
-    arg tmp(101,ptr to i32) 
+    lea tmp(109,ptr to i32) = local(1,i32) 
+    arg tmp(109,ptr to i32) 
     call take_eight 
     arg imm(17,ptr to i8) 
     call output_string 
-    load tmp(102,i32) = local(1,i32) 
-    mov tmp(103,i64) = tmp(102,i32) 
-    arg tmp(103,i64) 
+    load tmp(110,i32) = local(1,i32) 
+    mov tmp(111,i64) = tmp(110,i32) 
+    arg tmp(111,i64) 
     arg imm(0,i64) 
     call output_int64 
     arg imm(2,ptr to i8) 
     call output_string 
-    load tmp(104,i32) = local(1,i32) 
-    < tmp(105,i1) = tmp(104,i32) imm(0,i32) 
-    arg tmp(105,i1) 
+    load tmp(112,i32) = local(1,i32) 
+    < tmp(113,i1) = tmp(112,i32) imm(0,i32) 
+    arg tmp(113,i1) 
     call output_bool 
     arg imm(3,ptr to i8) 
     call output_string 
     stre slot(159,u16) imm(65535,u16) 
-    load tmp(106,u16) = slot(159,u16) 
-    + tmp(107,u16) = tmp(106,u16) imm(2,u16) 
-    stre slot(159,u16) tmp(107,u16) 
+    load tmp(114,u16) = slot(159,u16) 
+    + tmp(115,u16) = tmp(114,u16) imm(2,u16) 
+    stre slot(159,u16) tmp(115,u16) 
     arg imm(18,ptr to i8) 
     call output_string 
-    load tmp(108,u16) = slot(159,u16) 
-    mov tmp(109,i64) = tmp(108,u16) 
-    arg tmp(109,i64) 
+    load tmp(116,u16) = slot(159,u16) 
+    mov tmp(117,i64) = tmp(116,u16) 
+    arg tmp(117,i64) 
     arg imm(0,i64) 
     call output_int64 
     arg imm(3,ptr to i8) 

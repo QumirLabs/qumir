@@ -22,6 +22,15 @@ std::ostream& operator<<(std::ostream& os, EVMOp op) {
     case EVMOp::IShrS: return os << "IShrS";
     case EVMOp::IShrU: return os << "IShrU";
     case EVMOp::IExt: return os << "IExt";
+    case EVMOp::INegN: return os << "INegN";
+    case EVMOp::IBitNotN: return os << "IBitNotN";
+    case EVMOp::IAddN: return os << "IAddN";
+    case EVMOp::ISubN: return os << "ISubN";
+    case EVMOp::IMulSN: return os << "IMulSN";
+    case EVMOp::IDivSN: return os << "IDivSN";
+    case EVMOp::IShlN: return os << "IShlN";
+    case EVMOp::IShrSN: return os << "IShrSN";
+    case EVMOp::IShrUN: return os << "IShrUN";
     case EVMOp::ICmpLTS: return os << "ICmpLTS";
     case EVMOp::ICmpLTU: return os << "ICmpLTU";
     case EVMOp::ICmpGTS: return os << "ICmpGTS";
