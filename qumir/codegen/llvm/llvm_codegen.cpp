@@ -1216,6 +1216,7 @@ std::unique_ptr<ILLVMModuleArtifacts> TLLVMCodeGen::Emit(TModule& module, int op
     out->Ctx = std::move(Ctx);
     out->Module = std::move(LModule);
     out->NativeCode = Opts.NativeCode;
+    out->TargetFeatures = Opts.TargetFeatures;
     out->DebugPoints = module.DebugOptions.EmitDebugPoints;
     // Collect defined function names for tests without pulling in LLVM headers
     if (out->Module) {
@@ -2612,7 +2613,7 @@ void TLLVMCodeGen::CreateTargetMachine() {
     llvm::TargetOptions opt;
     auto RM = std::optional<llvm::Reloc::Model>(llvm::Reloc::PIC_);
     std::string cpu = "generic";
-    std::string features;
+    std::string features = Opts.TargetFeatures;
     if (Opts.NativeCode) {
         auto [nativeCpu, nativeFeatures] = GetNativeCpuAndFeatures();
         if (!nativeCpu.empty()) {
