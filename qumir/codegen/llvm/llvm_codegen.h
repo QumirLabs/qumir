@@ -60,6 +60,8 @@ struct TLLVMCodeGenOptions {
     // Optional target triple override (e.g., "wasm32-unknown-unknown").
     // If empty, defaults are used.
     std::string TargetTriple;
+    // LLVM features of the TargetTriple code (e.g. "+simd128"); NativeCode takes the host's.
+    std::string TargetFeatures;
     // Module partitioning for the object cache (mutually exclusive):
     //   RestrictToDefinitions - only these get bodies (dependency-only object).
     //   EmitAsExternal        - these become external decls (kernel object).

@@ -85,7 +85,7 @@ void TLLVMModuleArtifacts::Generate(std::ostream& os, bool generateAsm, bool gen
     llvm::TargetOptions opt;
     auto RM = std::optional<llvm::Reloc::Model>(llvm::Reloc::PIC_);
     std::string cpu = "generic";
-    std::string features;
+    std::string features = TargetFeatures;
     if (NativeCode) {
         auto [nativeCpu, nativeFeatures] = GetNativeCpuAndFeatures();
         if (!nativeCpu.empty()) {

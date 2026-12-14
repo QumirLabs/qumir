@@ -331,6 +331,7 @@ std::unique_ptr<NCodeGen::ILLVMModuleArtifacts> TLLVMRunner::EmitLoweredModule(
     NCodeGen::TLLVMCodeGen cg({
         .NativeCode = Options.NativeCode,
         .TargetTriple = Options.TargetTriple,
+        .TargetFeatures = Options.TargetFeatures,
         .RestrictToDefinitions = restrictToDefinitions,
         .EmitAsExternal = emitAsExternal,
         .InlineDefinitions = inlineDefinitions,
@@ -575,6 +576,9 @@ TLLVMRunner::PrepareFusedKernelsCached(
 
     auto fp = NCodeGen::MakeBuildFingerprint(
         Options.NativeCode, Options.TargetTriple, Options.OptLevel, cacheSchema, kernelLibVersion);
+    if (!Options.TargetFeatures.empty()) {
+        fp.CpuFeatures += "," + Options.TargetFeatures;
+    }
     // Dependency objects now inline selected callees; older objects remain
     // in a separate generation and cannot silently preserve call overhead.
     fp.OptSettings += ";cache-inline-selective-v3";

@@ -45,6 +45,8 @@ struct TLLVMRunnerOptions {
     std::vector<std::string> ModuleFiles;
     // Target triple override (e.g. "wasm32-unknown-unknown"). Empty means the host default.
     std::string TargetTriple;
+    // LLVM features of the TargetTriple objects (e.g. "+simd128"). Empty: the triple's defaults.
+    std::string TargetFeatures;
     std::string SourceFilePath;
     bool EmitDebugInfo = false;
 };

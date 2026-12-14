@@ -291,6 +291,29 @@ TEST(ByteMatch, NativeSimdAssembly) {
     EXPECT_EQ(assembly.find("qumir_builtin_byte_match"), std::string::npos);
 }
 
+TEST(ByteMatch, WasmTargetFeatures) {
+    for (const std::string features : {"", "+simd128"}) {
+        TLLVMRunner runner({
+            .PrintAsm = true,
+            .NativeCode = false,
+            .CoreInput = true,
+            .AllowOverloads = true,
+            .OptLevel = 3,
+            .TargetTriple = "wasm32-unknown-unknown",
+            .TargetFeatures = features,
+        });
+        std::string error;
+        testing::internal::CaptureStderr();
+        auto object = runner.CompileKernelAstToObject(
+            Parse(runner.TypeFactory(), Source),
+            {"match8", "match16", "backend"},
+            &error);
+        const auto assembly = testing::internal::GetCapturedStderr();
+        ASSERT_TRUE(object) << error;
+        EXPECT_EQ(assembly.find("i8x16.eq") != std::string::npos, !features.empty()) << features;
+    }
+}
+
 TEST(ByteMatch, ColdAndWarmInlineObjectCache) {
     const auto nonce = std::chrono::steady_clock::now().time_since_epoch().count();
     const auto directory = fs::temp_directory_path() / ("qumir-byte-match-" + std::to_string(nonce));
