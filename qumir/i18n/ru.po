@@ -1,0 +1,11 @@
+# Russian translations of the Qumir compiler messages.
+# Each msgid is the English message key from the source code. A msgstr keeps
+# every {} placeholder of its msgid in the same order; an empty msgstr keeps
+# the English text.
+msgid ""
+msgstr ""
+"Project-Id-Version: qumir\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
