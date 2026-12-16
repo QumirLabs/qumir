@@ -255,6 +255,22 @@ bool ExportOnly(NIR::TModule& module, const std::unordered_set<std::string>& exp
     return missing.empty();
 }
 
+// LLVM mishandles an unprefixed feature name (crash in the MC layer).
+bool IsFeatureList(const std::string& list) {
+    size_t begin = 0;
+    while (true) {
+        const size_t end = list.find(',', begin);
+        const size_t length = (end == std::string::npos ? list.size() : end) - begin;
+        if (length < 2 || (list[begin] != '+' && list[begin] != '-')) {
+            return false;
+        }
+        if (end == std::string::npos) {
+            return true;
+        }
+        begin = end + 1;
+    }
+}
+
 int GenerateLlvm(const std::string& inputFile, const std::string& outputFile, int optLevel, bool coreInput, bool verbose, const TModuleConfig& moduleConfig, NIR::TDebugOptions debugOptions, int targetBits, const std::string& targetFeatures, const std::unordered_set<std::string>& exports) {
     if (verbose) {
         std::cerr << "Generating LLVM IR from " << inputFile << " to " << outputFile << "\n";
@@ -288,7 +304,13 @@ int GenerateLlvm(const std::string& inputFile, const std::string& outputFile, in
             : "wasm64-unknown-unknown";
     }
     NCodeGen::TLLVMCodeGen cg(cgOptions);
-    auto artifacts = cg.Emit(module, optLevel);
+    std::unique_ptr<NCodeGen::ILLVMModuleArtifacts> artifacts;
+    try {
+        artifacts = cg.Emit(module, optLevel);
+    } catch (const std::exception& e) {
+        std::cerr << e.what() << "\n";
+        return 1;
+    }
     if (!artifacts) {
         std::cerr << "Codegen error " << "\n";
         return 1;
@@ -602,6 +624,10 @@ int main(int argc, char** argv) {
         } else if (!std::strcmp(argv[i], "--target-features")) {
             if (i + 1 < argc) {
                 targetFeatures = argv[++i];
+                if (!IsFeatureList(targetFeatures)) {
+                    std::cerr << "--target-features: expected a comma separated list of +feature/-feature\n";
+                    return 1;
+                }
             } else {
                 std::cerr << "--target-features requires an argument\n";
                 return 1;

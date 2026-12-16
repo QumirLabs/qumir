@@ -3,6 +3,8 @@
 cmake_minimum_required(VERSION 3.20)
 
 find_package(LLVM REQUIRED CONFIG)
+# Sibling directories (test/) look for llvm-nm next to this LLVM.
+set(QUMIR_LLVM_TOOLS_BINARY_DIR "${LLVM_TOOLS_BINARY_DIR}" CACHE INTERNAL "")
 
 message(STATUS "LLVM codegen enabled (LLVM ${LLVM_PACKAGE_VERSION})")
 

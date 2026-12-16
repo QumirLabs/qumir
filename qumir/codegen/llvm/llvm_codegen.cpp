@@ -7,11 +7,13 @@
 #include <qumir/ir/wrap_arith.h>
 #include <qumir/align.h>
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <iostream>
 #include <sstream>
 #include <unordered_set>
+#include <vector>
 #include <cassert>
 
 #include <llvm/IR/LLVMContext.h>
@@ -2622,6 +2624,27 @@ void TLLVMCodeGen::CreateTargetMachine() {
         features = std::move(nativeFeatures);
     }
     TM.reset(target->createTargetMachine(triple, cpu, features, opt, RM));
+
+    if (!Opts.NativeCode) {
+        // LLVM only warns about an unknown feature; a typo would silently drop it.
+        const auto known = TM->getMCSubtargetInfo().getAllProcessorFeatures();
+        for (size_t begin = 0; begin < features.size();) {
+            const size_t end = std::min(features.find(',', begin), features.size());
+            const auto name = llvm::StringRef(features).slice(begin + 1, end);
+            begin = end + 1;
+            const bool found = std::any_of(known.begin(), known.end(), [&](const auto& kv) {
+                // The feature name moved from a Key field to key() in newer LLVM.
+                if constexpr (requires { kv.key(); }) {
+                    return name == kv.key();
+                } else {
+                    return name == kv.Key;
+                }
+            });
+            if (!found) {
+                throw std::runtime_error("unknown target feature '" + name.str() + "'");
+            }
+        }
+    }
 
     LModule->setDataLayout(TM->createDataLayout());
 }
