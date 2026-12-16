@@ -2605,6 +2605,15 @@ llvm::Value* TLLVMCodeGen::LowerInstr(const NIR::TInstr& instr, NIR::TModule& mo
     return nullptr;
 }
 
+// getMCSubtargetInfo() returns a pointer in LLVM 20 and a reference later.
+static const llvm::MCSubtargetInfo& AsRef(const llvm::MCSubtargetInfo* info) {
+    return *info;
+}
+
+static const llvm::MCSubtargetInfo& AsRef(const llvm::MCSubtargetInfo& info) {
+    return info;
+}
+
 void TLLVMCodeGen::CreateTargetMachine() {
     auto triple = LModule->getTargetTriple();
     std::string errStr;
@@ -2627,7 +2636,7 @@ void TLLVMCodeGen::CreateTargetMachine() {
 
     if (!Opts.NativeCode) {
         // LLVM only warns about an unknown feature; a typo would silently drop it.
-        const auto known = TM->getMCSubtargetInfo().getAllProcessorFeatures();
+        const auto known = AsRef(TM->getMCSubtargetInfo()).getAllProcessorFeatures();
         for (size_t begin = 0; begin < features.size();) {
             const size_t end = std::min(features.find(',', begin), features.size());
             const auto name = llvm::StringRef(features).slice(begin + 1, end);
