@@ -1,6 +1,6 @@
-# qumirc --export: the object keeps only the named functions global, `used` ones
-# and generic instances included; an unknown name and a wasm target are errors.
-# Runs qumirc on SOURCE and nm on the objects.
+# qumirc --export: the object, native or wasm, keeps only the named functions
+# global, `used` ones and generic instances included; an unknown name and a
+# linked output are errors. Runs qumirc on SOURCE and llvm-nm on the objects.
 
 function(global_symbols object out)
     execute_process(COMMAND ${NM} -g ${object} OUTPUT_VARIABLE listing RESULT_VARIABLE rc)
@@ -31,14 +31,14 @@ endfunction()
 
 function(expect_error)
     execute_process(
-        COMMAND ${QUMIRC} --core -c -O3 ${ARGN} ${SOURCE} -o ${OUTPUT_DIR}/error.o
+        COMMAND ${QUMIRC} --core -O3 ${ARGN} ${SOURCE} -o ${OUTPUT_DIR}/error.o
         RESULT_VARIABLE rc ERROR_VARIABLE stderr)
     if(rc EQUAL 0 OR NOT stderr MATCHES "--export: ")
         message(FATAL_ERROR "qumirc ${ARGN} must fail with an --export error, got ${rc}: ${stderr}")
     endif()
 endfunction()
 
-expect_error(--export entry --export missing)
+expect_error(-c --export entry --export missing)
 expect_error(--export entry --wasm32)
 
 compile(${OUTPUT_DIR}/all.o)
@@ -52,3 +52,11 @@ global_symbols(${OUTPUT_DIR}/export.o exported)
 if(NOT exported STREQUAL "entry")
     message(FATAL_ERROR "with --export entry only entry may be global, nm -g shows: ${exported}")
 endif()
+
+foreach(bits 32 64)
+    compile(${OUTPUT_DIR}/export${bits}.o --export entry --wasm${bits})
+    global_symbols(${OUTPUT_DIR}/export${bits}.o exported)
+    if(NOT exported STREQUAL "entry")
+        message(FATAL_ERROR "with --export entry --wasm${bits} only entry may be global, nm -g shows: ${exported}")
+    endif()
+endforeach()

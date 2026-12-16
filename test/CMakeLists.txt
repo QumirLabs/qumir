@@ -68,14 +68,32 @@ ut(test_link_and_lookup test_link_and_lookup.cpp)
 ut(test_cached_compile test_cached_compile.cpp)
 ut(test_cacheable_mangle test_cacheable_mangle.cpp)
 
+# llvm-nm reads wasm objects too. LLVM is found by qumir/codegen/llvm.
+find_program(QUMIR_LLVM_NM llvm-nm HINTS ${QUMIR_LLVM_TOOLS_BINARY_DIR} REQUIRED)
 add_test(
     NAME test_qumirc_export
     COMMAND ${CMAKE_COMMAND}
         -DQUMIRC=$<TARGET_FILE:qumirc>
-        -DNM=${CMAKE_NM}
+        -DNM=${QUMIR_LLVM_NM}
         -DSOURCE=${CMAKE_SOURCE_DIR}/test/qumirc/export.oz
         -DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}
         -P ${CMAKE_SOURCE_DIR}/test/qumirc/export.cmake
+)
+add_test(
+    NAME test_qumirc_target_features
+    COMMAND ${CMAKE_COMMAND}
+        -DQUMIRC=$<TARGET_FILE:qumirc>
+        -DSOURCE=${CMAKE_SOURCE_DIR}/test/qumirc/export.oz
+        -DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}
+        -P ${CMAKE_SOURCE_DIR}/test/qumirc/target_features.cmake
+)
+add_test(
+    NAME test_qumirc_target_features_errors
+    COMMAND ${CMAKE_COMMAND}
+        -DQUMIRC=$<TARGET_FILE:qumirc>
+        -DSOURCE=${CMAKE_SOURCE_DIR}/test/qumirc/export.oz
+        -DOUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}
+        -P ${CMAKE_SOURCE_DIR}/test/qumirc/target_features_errors.cmake
 )
 
 # JavaScript execution tests (Node.js required)

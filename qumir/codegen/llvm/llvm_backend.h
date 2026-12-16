@@ -11,6 +11,8 @@ namespace NCodeGen {
 struct TLLVMBackendOptions {
     // Target triple override (e.g. "wasm32-unknown-unknown"). Empty means the host.
     std::string TargetTriple;
+    // As TLLVMCodeGenOptions::TargetFeatures (e.g. "+simd128").
+    std::string TargetFeatures;
     bool NativeCode = false;
     int OptLevel = 0; // 0-3
     // As TLLVMCodeGenOptions::Exports; must outlive the backend.

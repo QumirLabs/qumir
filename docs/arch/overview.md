@@ -324,6 +324,13 @@ returns are modelled as ordinary LLVM values.
 | `--wasm`, `--wasm32` | `wasm32-unknown-unknown` | requires `wasm-ld` for linking           |
 | `--wasm64`          | `wasm64-unknown-unknown` | requires `wasm-ld -mwasm64` for linking  |
 
+Two options apply to the LLVM backend only (not `--tpde`):
+
+| Option                       | Effect                                                                                   |
+|------------------------------|------------------------------------------------------------------------------------------|
+| `--export <name>`            | Keeps only the named functions global in an object (`-c`, `-S`, `--llvm`), wasm32 and wasm64 included; an error for a linked output |
+| `--target-features <list>`   | LLVM target features such as `+simd128,-bulk-memory`; a malformed list is an error |
+
 ### 7.3 Optimization
 
 `cg.Emit(module, optLevel)` runs the standard LLVM pass pipeline at the

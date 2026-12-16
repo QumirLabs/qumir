@@ -255,7 +255,23 @@ bool ExportOnly(NIR::TModule& module, const std::unordered_set<std::string>& exp
     return missing.empty();
 }
 
-int GenerateLlvm(const std::string& inputFile, const std::string& outputFile, int optLevel, bool coreInput, bool verbose, const TModuleConfig& moduleConfig, NIR::TDebugOptions debugOptions, int targetBits, const std::unordered_set<std::string>& exports) {
+// LLVM mishandles an unprefixed feature name (crash in the MC layer).
+bool IsFeatureList(const std::string& list) {
+    size_t begin = 0;
+    while (true) {
+        const size_t end = list.find(',', begin);
+        const size_t length = (end == std::string::npos ? list.size() : end) - begin;
+        if (length < 2 || (list[begin] != '+' && list[begin] != '-')) {
+            return false;
+        }
+        if (end == std::string::npos) {
+            return true;
+        }
+        begin = end + 1;
+    }
+}
+
+int GenerateLlvm(const std::string& inputFile, const std::string& outputFile, int optLevel, bool coreInput, bool verbose, const TModuleConfig& moduleConfig, NIR::TDebugOptions debugOptions, int targetBits, const std::string& targetFeatures, const std::unordered_set<std::string>& exports) {
     if (verbose) {
         std::cerr << "Generating LLVM IR from " << inputFile << " to " << outputFile << "\n";
     }
@@ -273,7 +289,9 @@ int GenerateLlvm(const std::string& inputFile, const std::string& outputFile, in
     }
     auto& module = frontend.GetModule();
 
-    NCodeGen::TLLVMCodeGenOptions cgOptions;
+    NCodeGen::TLLVMCodeGenOptions cgOptions{
+        .TargetFeatures = targetFeatures,
+    };
     if (!exports.empty()) {
         if (!ExportOnly(module, exports)) {
             return 1;
@@ -414,7 +432,7 @@ void GenerateObjFromAsm(const std::string& asmCode, std::ostream& objOut) {
 #endif
 
 // A null backend means the LLVM one.
-int Generate(const std::string& inputFile, const std::string& outputFile, bool compileOnly, bool generateAsm, int optLevel, int wasmBits, bool coreInput, bool verbose, const TModuleConfig& moduleConfig, NIR::TDebugOptions debugOptions, std::unique_ptr<NCodeGen::ICodegenBackend> backend, const std::unordered_set<std::string>& exports) {
+int Generate(const std::string& inputFile, const std::string& outputFile, bool compileOnly, bool generateAsm, int optLevel, int wasmBits, const std::string& targetFeatures, bool coreInput, bool verbose, const TModuleConfig& moduleConfig, NIR::TDebugOptions debugOptions, std::unique_ptr<NCodeGen::ICodegenBackend> backend, const std::unordered_set<std::string>& exports) {
     if (verbose) {
         std::cerr << "Compiling " << inputFile << " to " << outputFile << "\n";
     }
@@ -441,6 +459,7 @@ int Generate(const std::string& inputFile, const std::string& outputFile, bool c
     }
 
     NCodeGen::TLLVMBackendOptions backendOptions{
+        .TargetFeatures = targetFeatures,
         .OptLevel = effectiveOptLevel,
     };
     if (!exports.empty()) {
@@ -526,6 +545,7 @@ int main(int argc, char** argv) {
     bool generateAsm = false;
     int optLevel = 0;
     int wasmBits = 0; // 0 = native, 32, 64
+    std::string targetFeatures;
     bool coreInput = false;
     bool verbose = false;
 #ifdef QUMIR_ENABLE_TPDE
@@ -562,13 +582,14 @@ int main(int argc, char** argv) {
                          "  --wasm        Target WebAssembly, 32-bit (alias for --wasm32)\n"
                          "  --wasm32      Target wasm32-unknown-unknown\n"
                          "  --wasm64      Target wasm64-unknown-unknown\n"
+                         "  --target-features <list>  LLVM target features, e.g. +simd128\n"
 #ifdef QUMIR_ENABLE_TPDE
                          "  --tpde        Compile with the TPDE backend instead of LLVM\n"
 #endif
                          "  --core        Parse input as core language\n"
                          "  --module-path <dir>  Add a search directory for .oz modules (repeatable)\n"
                          "  --module <file.oz>   Register an explicit .oz module (repeatable)\n"
-                         "  --export <name>      Keep only the named functions external in a native object (repeatable)\n"
+                         "  --export <name>      Keep only the named functions external in an object (repeatable)\n"
                          "  -S            Generate assembly only (no linking), implies -c\n"
                          "  -O <level>    Optimization level (0-3), default 0\n"
                          "  -O0           Optimization level 0 (no optimizations)\n"
@@ -594,6 +615,17 @@ int main(int argc, char** argv) {
             wasmBits = 32;
         } else if (!std::strcmp(argv[i], "--wasm64")) {
             wasmBits = 64;
+        } else if (!std::strcmp(argv[i], "--target-features")) {
+            if (i + 1 < argc) {
+                targetFeatures = argv[++i];
+                if (!IsFeatureList(targetFeatures)) {
+                    std::cerr << "--target-features: expected a comma separated list of +feature/-feature\n";
+                    return 1;
+                }
+            } else {
+                std::cerr << "--target-features requires an argument\n";
+                return 1;
+            }
         } else if (!std::strcmp(argv[i], "-S")) {
             generateAsm = true;
             compileOnly = true;
@@ -660,15 +692,15 @@ int main(int argc, char** argv) {
     std::unique_ptr<NCodeGen::ICodegenBackend> backend;
 #ifdef QUMIR_ENABLE_TPDE
     if (useTpde) {
-        if (generateAsm || generateLlvm || wasmBits != 0) {
-            std::cerr << "--tpde: no assembly, LLVM IR or wasm output, -S, --llvm and --wasm need the LLVM backend\n";
+        if (generateAsm || generateLlvm || wasmBits != 0 || !targetFeatures.empty()) {
+            std::cerr << "--tpde: no assembly, LLVM IR, wasm output or target features, -S, --llvm, --wasm and --target-features need the LLVM backend\n";
             return 1;
         }
         backend = std::make_unique<NCodeGen::TTpdeBackend>();
     }
 #endif
-    if (!exports.empty() && (wasmBits != 0 || backend || !(compileOnly || generateLlvm))) {
-        std::cerr << "--export: native LLVM objects only (-c, -S or --llvm)\n";
+    if (!exports.empty() && (backend || !(compileOnly || generateLlvm))) {
+        std::cerr << "--export: LLVM objects only (-c, -S or --llvm)\n";
         return 1;
     }
 
@@ -703,7 +735,7 @@ int main(int argc, char** argv) {
         if (outputFile.empty()) {
             outputFile = OutputFilename(inputFile, ".ll");
         }
-        return GenerateLlvm(inputFile, outputFile, optLevel, coreInput, verbose, moduleConfig, debugOptions, wasmBits, exports);
+        return GenerateLlvm(inputFile, outputFile, optLevel, coreInput, verbose, moduleConfig, debugOptions, wasmBits, targetFeatures, exports);
     }
 
     if (!compileOnly && outputFile.empty()) {
@@ -719,5 +751,5 @@ int main(int argc, char** argv) {
             : outputFile;
     }
 
-    return Generate(inputFile, finalOutput, compileOnly, generateAsm, optLevel, wasmBits, coreInput, verbose, moduleConfig, debugOptions, std::move(backend), exports);
+    return Generate(inputFile, finalOutput, compileOnly, generateAsm, optLevel, wasmBits, targetFeatures, coreInput, verbose, moduleConfig, debugOptions, std::move(backend), exports);
 }
