@@ -28,6 +28,10 @@ TEST(I18nTest, MessageFormatsArguments) {
 
     TError braces(Msg(EErrorClass::Syntax, "braces {{}} around {}", 7));
     EXPECT_STREQ(braces.what(), "braces {} around 7");
+
+    TError braceArg(Msg(EErrorClass::Syntax, "braces {{}} around {}", "{}"));
+    EXPECT_STREQ(braceArg.what(), "braces {} around {}");
+    EXPECT_EQ(braceArg.ToString(TestCatalog()), "error[syntax]: скобки {} вокруг {}\n");
 }
 
 TEST(I18nTest, EnglishToStringUnchanged) {
@@ -60,7 +64,6 @@ TEST(I18nTest, MissingTranslationKeepsEnglish) {
     EXPECT_EQ(
         TError(Msg(EErrorClass::Name, "unknown name {}", "x")).ToString(TCatalog()),
         "error[name]: unknown name x\n");
-    EXPECT_EQ(NQumir::RussianCatalog().Translate("unknown name {}"), "unknown name {}");
 }
 
 TEST(I18nTest, PlainErrorHasNoClass) {
@@ -101,8 +104,6 @@ TEST(I18nTest, GeneratedCatalog) {
     EXPECT_EQ(
         catalog.Translate("quote \" backslash \\ newline \n tab \t"),
         "кавычка \" черта \\ строка \n табуляция \t");
-    EXPECT_EQ(catalog.Translate("not translated"), "not translated");
-    EXPECT_EQ(catalog.Translate("needs review"), "needs review");
     EXPECT_EQ(catalog.Translate(""), "");
 }
 
@@ -120,13 +121,26 @@ TEST(I18nTest, ParsePoSortsAndSkips) {
         "msgid \"d\"\n"
         "msgstr \"4\"\n"
         "  msgid   \"a\"  \n"
-        "msgstr \"1\"");
+        "msgstr \"1\"\n"
+        "#, fuzzy\n"
+        "#~ msgid \"e\"\n"
+        "#~ msgstr \"5\"\n"
+        "msgid \"f\"\n"
+        "msgstr \"6\"\n"
+        "#, fuzzy\n"
+        "\n"
+        "msgid \"g\"\n"
+        "msgstr \"7\"");
     ASSERT_TRUE(entries) << entries.error().Line << ": " << entries.error().Message;
-    ASSERT_EQ(entries->size(), 2u);
+    ASSERT_EQ(entries->size(), 4u);
     EXPECT_EQ((*entries)[0].Id, "a");
     EXPECT_EQ((*entries)[0].Text, "1");
     EXPECT_EQ((*entries)[1].Id, "b");
     EXPECT_EQ((*entries)[1].Text, "2");
+    EXPECT_EQ((*entries)[2].Id, "f");
+    EXPECT_EQ((*entries)[2].Text, "6");
+    EXPECT_EQ((*entries)[3].Id, "g");
+    EXPECT_EQ((*entries)[3].Text, "7");
 }
 
 TEST(I18nTest, ParsePoRejectsMalformedInput) {

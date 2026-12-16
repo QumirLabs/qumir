@@ -105,7 +105,10 @@ std::expected<std::vector<TPoEntry>, TPoError> ParsePo(std::string_view text) {
 
         if (line.empty() || line.front() == '#') {
             field = EField::None;
-            if (line.starts_with("#,") && HasFuzzyFlag(line.substr(2))) {
+            if (line.empty() || line.starts_with("#~")) {
+                // A flag belongs to the entry right after it, not across a blank line or an obsolete block.
+                fuzzy = false;
+            } else if (line.starts_with("#,") && HasFuzzyFlag(line.substr(2))) {
                 fuzzy = true;
             }
             continue;

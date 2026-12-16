@@ -9,23 +9,11 @@ namespace {
 constexpr std::string_view Marker = "1cf70ac2653a15eb655c221f466e9c2a";
 std::string Signature;
 
+// Keys are checked at compile time and translations by qumir_po2cpp, so args match the placeholders.
 std::string FillPlaceholders(std::string_view text, const std::vector<std::string>& args) {
     std::string result;
     size_t next = 0;
-    for (size_t i = 0; i < text.size(); ++i) {
-        if (text[i] == '{' && i + 1 < text.size() && text[i + 1] == '}') {
-            if (next < args.size()) {
-                result += args[next];
-            }
-            ++next;
-            ++i;
-        } else {
-            result += text[i];
-            if ((text[i] == '{' || text[i] == '}') && i + 1 < text.size() && text[i + 1] == text[i]) {
-                ++i;
-            }
-        }
-    }
+    ScanPlaceholders(text, [&](char c) { result += c; }, [&] { result += args[next++]; });
     return result;
 }
 

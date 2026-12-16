@@ -8,19 +8,35 @@
 namespace NQumir {
 
 // Messages use only plain {} placeholders, {{ and }} are literal braces.
+// Calls onChar for every literal character and onPlaceholder for every {};
+// returns false for any other use of braces. Counting and substitution share it.
+template <class TOnChar, class TOnPlaceholder>
+constexpr bool ScanPlaceholders(std::string_view text, TOnChar onChar, TOnPlaceholder onPlaceholder) {
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] != '{' && text[i] != '}') {
+            onChar(text[i]);
+            continue;
+        }
+        if (i + 1 >= text.size()) {
+            return false;
+        }
+        if (text[i] == '{' && text[i + 1] == '}') {
+            onPlaceholder();
+        } else if (text[i + 1] == text[i]) {
+            onChar(text[i]);
+        } else {
+            return false;
+        }
+        ++i;
+    }
+    return true;
+}
+
 // Returns the number of placeholders, or nullopt for any other use of braces.
 constexpr std::optional<size_t> CountPlaceholders(std::string_view text) {
     size_t count = 0;
-    for (size_t i = 0; i < text.size(); ++i) {
-        if (text[i] != '{' && text[i] != '}') {
-            continue;
-        }
-        if (i + 1 < text.size() && text[i] == '{' && text[i + 1] == '}') {
-            ++count;
-        } else if (i + 1 >= text.size() || text[i + 1] != text[i]) {
-            return std::nullopt;
-        }
-        ++i;
+    if (!ScanPlaceholders(text, [](char) {}, [&] { ++count; })) {
+        return std::nullopt;
     }
     return count;
 }
