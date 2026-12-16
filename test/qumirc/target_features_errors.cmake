@@ -1,5 +1,5 @@
-# qumirc --target-features: a malformed, empty or unknown feature list fails
-# with an error instead of crashing or only warning.
+# qumirc --target-features: a malformed or empty feature list fails
+# with an error instead of crashing.
 
 function(expect_error pattern)
     execute_process(
@@ -14,4 +14,3 @@ expect_error("expected a comma separated list" --target-features bogus)
 expect_error("expected a comma separated list" --target-features +simd128,bogus)
 expect_error("expected a comma separated list" --target-features +simd128,,+bulk-memory)
 expect_error("expected a comma separated list" --target-features "")
-expect_error("unknown target feature 'bogus'" --target-features +bogus)

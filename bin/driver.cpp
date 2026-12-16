@@ -304,13 +304,7 @@ int GenerateLlvm(const std::string& inputFile, const std::string& outputFile, in
             : "wasm64-unknown-unknown";
     }
     NCodeGen::TLLVMCodeGen cg(cgOptions);
-    std::unique_ptr<NCodeGen::ILLVMModuleArtifacts> artifacts;
-    try {
-        artifacts = cg.Emit(module, optLevel);
-    } catch (const std::exception& e) {
-        std::cerr << e.what() << "\n";
-        return 1;
-    }
+    auto artifacts = cg.Emit(module, optLevel);
     if (!artifacts) {
         std::cerr << "Codegen error " << "\n";
         return 1;

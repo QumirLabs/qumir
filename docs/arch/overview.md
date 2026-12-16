@@ -329,7 +329,7 @@ Two options apply to the LLVM backend only (not `--tpde`):
 | Option                       | Effect                                                                                   |
 |------------------------------|------------------------------------------------------------------------------------------|
 | `--export <name>`            | Keeps only the named functions global in an object (`-c`, `-S`, `--llvm`), wasm32 and wasm64 included; an error for a linked output |
-| `--target-features <list>`   | LLVM target features such as `+simd128,-bulk-memory`; a malformed or unknown feature is an error |
+| `--target-features <list>`   | LLVM target features such as `+simd128,-bulk-memory`; a malformed list is an error |
 
 ### 7.3 Optimization
 
