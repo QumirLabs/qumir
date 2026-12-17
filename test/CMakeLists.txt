@@ -67,6 +67,14 @@ target_include_directories(test_llvm_debug_info SYSTEM PRIVATE ${QUMIR_CODEGEN_I
 ut(test_link_and_lookup test_link_and_lookup.cpp)
 ut(test_cached_compile test_cached_compile.cpp)
 ut(test_cacheable_mangle test_cacheable_mangle.cpp)
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/catalog_test.cpp
+    COMMAND qumir_po2cpp ${CMAKE_CURRENT_SOURCE_DIR}/i18n/test.po
+        ${CMAKE_CURRENT_BINARY_DIR}/catalog_test.cpp TestCatalog
+    DEPENDS qumir_po2cpp ${CMAKE_CURRENT_SOURCE_DIR}/i18n/test.po)
+ut(test_i18n test_i18n.cpp)
+target_sources(test_i18n PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/catalog_test.cpp)
+target_link_libraries(test_i18n qumir_po)
 
 # llvm-nm reads wasm objects too. LLVM is found by qumir/codegen/llvm.
 find_program(QUMIR_LLVM_NM llvm-nm HINTS ${QUMIR_LLVM_TOOLS_BINARY_DIR} REQUIRED)

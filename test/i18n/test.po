@@ -1,0 +1,27 @@
+# The catalog of test_i18n, kept apart from qumir/i18n/ru.po.
+msgid ""
+msgstr ""
+"Language: ru\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+#: test_i18n.cpp
+msgid "unknown name {}"
+msgstr "неизвестное имя {}"
+
+msgid "cannot convert {} "
+"to {}"
+msgstr "нельзя преобразовать {} "
+"в {}"
+
+msgid "quote \" backslash \\ newline \n tab \t"
+msgstr "кавычка \" черта \\ строка \n табуляция \t"
+
+msgid "braces {{}} around {}"
+msgstr "скобки {{}} вокруг {}"
+
+msgid "not translated"
+msgstr ""
+
+#, fuzzy
+msgid "needs review"
+msgstr "требует проверки"

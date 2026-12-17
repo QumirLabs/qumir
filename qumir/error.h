@@ -1,12 +1,17 @@
 #pragma once
 
 #include "location.h"
+#include "i18n/catalog.h"
 
+#include <concepts>
 #include <list>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <exception>
 #include <format>
+#include <type_traits>
+#include <vector>
 
 namespace NQumir {
 
@@ -132,6 +137,57 @@ private:
     }
 };
 
+// Steps of 100 leave room for subclasses.
+enum class EErrorClass {
+    Syntax = 100,
+    Name = 200,
+    Type = 300,
+    Unsupported = 400,
+    Limit = 500,
+    Internal = 600,
+};
+
+// The untranslated lowercase name, e.g. "syntax".
+std::string_view ErrorClassName(EErrorClass cls);
+
+// Key is the English text with {} placeholders and also the translation key;
+// Args are already formatted.
+struct TErrorMessage {
+    EErrorClass Class;
+    std::string_view Key;
+    std::vector<std::string> Args;
+};
+
+// Its call stops compilation of a key that TMessageFormat rejects.
+inline void MessageKeyNeedsOnePlainPlaceholderPerArgument() {
+}
+
+// Translations fill the arguments in order, so a key has one plain {} per argument
+// ({{ and }} for braces): {:x} and {0} are compile errors.
+template <typename... TArgs>
+struct TMessageFormat {
+    template <typename T>
+        requires std::convertible_to<const T&, std::string_view>
+    consteval TMessageFormat(const T& key)
+        : Format(key)
+    {
+        if (CountPlaceholders(Format.get()) != sizeof...(TArgs)) {
+            MessageKeyNeedsOnePlainPlaceholderPerArgument();
+        }
+    }
+
+    std::format_string<TArgs...> Format;
+};
+
+template <typename... TArgs>
+TErrorMessage Msg(EErrorClass cls, TMessageFormat<std::type_identity_t<TArgs>...> format, TArgs&&... args) {
+    return TErrorMessage{
+        .Class = cls,
+        .Key = format.Format.get(),
+        .Args = { std::format("{}", std::forward<TArgs>(args))... },
+    };
+}
+
 class TError : public std::exception {
 public:
     TError(const std::string& message)
@@ -143,10 +199,15 @@ public:
         , Msg(message)
     { }
 
+    TError(TErrorMessage message);
+
+    TError(TLocation loc, TErrorMessage message);
+
     TError(TLocation loc, const std::exception& ex)
         : Location(loc)
     {
         if (auto e = dynamic_cast<const TError*>(&ex)) {
+            Class = e->Class;
             // If wrapping an existing parser error at the same location with no message,
             // flatten to avoid duplicate empty frames.
             if (e->Location && e->Location->Line == Location->Line && e->Location->Column == Location->Column && e->Msg.empty()) {
@@ -168,22 +229,38 @@ public:
     TError(TLocation loc, const std::list<TError>& children)
         : Location(loc)
         , Children(children)
-    { }
+    {
+        if (children.size() == 1) {
+            Class = children.front().Class;
+        }
+    }
 
     const char* what() const noexcept override { return Msg.c_str(); }
 
     std::string ToString() const;
+
+    // Classified messages are translated and get an error[<class>] prefix;
+    // the others print as in ToString().
+    std::string ToString(const TCatalog& catalog) const;
+
+    // Empty for errors made from plain strings.
+    std::optional<EErrorClass> GetClass() const {
+        return Class;
+    }
 
     std::list<TError>& GetChildren() {
         return Children;
     }
 
 private:
-    std::string ToString(int indent) const;
+    std::string ToString(int indent, const TCatalog* catalog) const;
 
     std::string Msg;
     std::optional<TLocation> Location;
     std::list<TError> Children;
+    std::optional<EErrorClass> Class;
+    std::string Key;
+    std::vector<std::string> Args;
 };
 
 void SignErrorsIfMarked(std::string_view source, std::string signature);
