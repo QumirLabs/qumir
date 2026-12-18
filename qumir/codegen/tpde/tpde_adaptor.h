@@ -72,6 +72,9 @@ struct TModuleInfo {
 
     const TTypeShape& Shape(int typeId) const;
     const TLayout& Layout(int typeId) const;
+    // An empty struct (nested ones too): a value without parts. TPDE wants at
+    // least one, so the adaptor leaves such values and their copies out.
+    bool ZeroSize(int typeId) const;
 
     NIR::TModule& Module;
     std::vector<TTypeShape> Shapes;
@@ -359,6 +362,8 @@ public:
     TReturnLimits ReturnLimits;
 
 private:
+    // Loads and stores of a zero-size value: they move no bytes and are left out.
+    bool MovesNothing(const NIR::TInstr& instr) const;
     EValueRef AddImm(const NIR::TImm& imm, int contextType);
     int VarRefFor(bool isString, int index);
 

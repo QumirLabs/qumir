@@ -135,7 +135,9 @@ TModuleInfo::TModuleInfo(TModule& module)
             continue;
         }
         bool ok = flatten(id, 0, l);
-        if (!ok || l.Parts.empty() || l.Parts.size() > MaxParts) {
+        // Of the types without parts only empty structs have values (see ZeroSize).
+        bool noParts = l.Parts.empty() && tt.GetKind(id) != EKind::Struct;
+        if (!ok || noParts || l.Parts.size() > MaxParts) {
             l.Kind = TLayout::Unsupported;
             l.Parts.clear();
             continue;
@@ -172,6 +174,11 @@ const TLayout& TModuleInfo::Layout(int typeId) const {
     return typeId < 0 || typeId >= (int)Layouts.size()
         ? Layouts[I64]
         : Layouts[typeId];
+}
+
+bool TModuleInfo::ZeroSize(int typeId) const {
+    const auto& l = Layout(typeId);
+    return l.Kind == TLayout::Aggregate && l.Parts.empty();
 }
 
 TAdaptor::TAdaptor(TModuleInfo& info, bool link, TReturnLimits returnLimits)
@@ -279,6 +286,22 @@ EValueRef TAdaptor::AddImm(const TImm& imm, int contextType) {
     return EValueRef(ImmBit | u32(Imms_.size() - 1));
 }
 
+bool TAdaptor::MovesNothing(const TInstr& instr) const {
+    if (instr.Op == "call"_op) {
+        return false;
+    }
+    if (instr.Dest.Idx >= 0) {
+        return Info.ZeroSize(Fun->GetTmpType(instr.Dest.Idx));
+    }
+    if (instr.Op == "stre"_op) {
+        return Info.ZeroSize(OperandType(*Fun, Info.Module, instr.Operands[0]));
+    }
+    if (instr.Op == "ste"_op || instr.Op == "copy"_op) {
+        return Info.ZeroSize(OperandType(*Fun, Info.Module, instr.Operands[1]));
+    }
+    return false;
+}
+
 bool TAdaptor::switch_func(EFuncRef f) {
     for (const auto& ref : VarRefs_) {
         (ref.IsString ? StrRefs_ : SlotRefs_)[ref.Index] = -1;
@@ -327,7 +350,9 @@ bool TAdaptor::switch_func(EFuncRef f) {
         Args_.push_back(SretArg_);
     }
     for (u32 i = 0; i < fun.ArgLocals.size(); ++i) {
-        Args_.push_back(ArgValue(i));
+        if (!Info.ZeroSize(fun.LocalTypes[fun.ArgLocals[i].Idx])) {
+            Args_.push_back(ArgValue(i));
+        }
     }
 
     for (u32 b = 0; b < NBlocks_; ++b) {
@@ -337,10 +362,10 @@ bool TAdaptor::switch_func(EFuncRef f) {
         SuccBegin_[b] = Succs_.size();
 
         for (const auto& phi : block.Phis) {
-            if (phi.Op != "phi"_op) {
+            int phiType = fun.GetTmpType(phi.Dest.Idx);
+            if (phi.Op != "phi"_op || Info.ZeroSize(phiType)) {
                 continue;
             }
-            int phiType = fun.GetTmpType(phi.Dest.Idx);
             TPhiRec rec{EValueRef(phi.Dest.Idx), (u32)PhiVals_.size(), (u32)phi.Operands.size() / 2};
             for (size_t i = 0; i + 1 < phi.Operands.size(); i += 2) {
                 const auto& op = phi.Operands[i];
@@ -360,14 +385,16 @@ bool TAdaptor::switch_func(EFuncRef f) {
             entry.Result = INVALID_VALUE_REF;
             entry.OpBegin = Operands_.size();
             for (u32 i = 0; i < fun.ArgLocals.size(); ++i) {
-                Operands_.push_back(ArgValue(i));
+                if (!Info.ZeroSize(fun.LocalTypes[fun.ArgLocals[i].Idx])) {
+                    Operands_.push_back(ArgValue(i));
+                }
             }
-            entry.OpCount = fun.ArgLocals.size();
+            entry.OpCount = Operands_.size() - entry.OpBegin;
             Insts_.push_back(entry);
         }
 
         for (const auto& instr : block.Instrs) {
-            if (instr.Op == "nop"_op) {
+            if (instr.Op == "nop"_op || MovesNothing(instr)) {
                 continue;
             }
             // memcpy/memset copy and zero large memory.
@@ -400,8 +427,14 @@ bool TAdaptor::switch_func(EFuncRef f) {
             for (int i = 0; i < instr.OperandCount; ++i) {
                 const auto& op = instr.Operands[i];
                 if (op.Type == TOperand::EType::Tmp) {
+                    if (Info.ZeroSize(fun.GetTmpType(op.Tmp.Idx))) {
+                        continue; // no value: arg and ret pass nothing
+                    }
                     rec.Pos[i] = EValueRef(op.Tmp.Idx);
                 } else if (op.Type == TOperand::EType::Imm && IsValueImm(instr, i)) {
+                    if (Info.ZeroSize(op.Imm.TypeId)) {
+                        continue;
+                    }
                     rec.Pos[i] = AddImm(op.Imm, -1);
                 } else if (op.Type == TOperand::EType::Local) {
                     UsedLocals_[op.Local.Idx] = 1;
@@ -428,7 +461,7 @@ bool TAdaptor::switch_func(EFuncRef f) {
                     IsAlloca_[instr.Dest.Idx] = 1;
                     AllocaSize_[instr.Dest.Idx] = std::max<i64>(1, instr.Operands[0].Imm.Value);
                     StaticAllocas_.push_back(EValueRef(instr.Dest.Idx));
-                } else if (Info.Layout(type).Kind != TLayout::Void) {
+                } else if (Info.Layout(type).Kind != TLayout::Void && !Info.ZeroSize(type)) {
                     rec.Result = EValueRef(instr.Dest.Idx);
                 }
             }

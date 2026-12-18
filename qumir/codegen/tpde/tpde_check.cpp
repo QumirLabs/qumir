@@ -61,9 +61,10 @@ struct TChecker {
             return HasVector(field);
         });
     }
-    // The C ABI passes a vector field as a short vector, not by its lanes.
+    // The C ABI passes a vector field as a short vector, not by its lanes. An
+    // empty struct has no parts here, while the LLVM backend passes it in memory.
     bool CStruct(int type) const {
-        return CStructs && IsAggregate(type) && !HasVector(type);
+        return CStructs && IsAggregate(type) && !HasVector(type) && !Info.ZeroSize(type);
     }
     std::string VectorNote(int type) const {
         return IsAggregate(type) && HasVector(type)
