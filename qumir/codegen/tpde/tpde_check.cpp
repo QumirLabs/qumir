@@ -61,9 +61,10 @@ struct TChecker {
             return HasVector(field);
         });
     }
-    // The C ABI passes a vector field as a short vector, not by its lanes.
+    // The C ABI passes a vector field as a short vector, not by its lanes. An
+    // empty struct has no parts here, while the LLVM backend passes it in memory.
     bool CStruct(int type) const {
-        return CStructs && IsAggregate(type) && !HasVector(type);
+        return CStructs && IsAggregate(type) && !HasVector(type) && !Info.ZeroSize(type);
     }
     std::string VectorNote(int type) const {
         return IsAggregate(type) && HasVector(type)
@@ -116,6 +117,9 @@ struct TChecker {
             for (const auto& phi : block.Phis) {
                 if (phi.Op == "phi"_op) {
                     define(phi.Dest.Idx);
+                    if (Info.ZeroSize(fun.GetTmpType(phi.Dest.Idx))) {
+                        Bad("phi of empty struct");
+                    }
                 }
             }
             if (block.Instrs.empty() || !IsTerminator(block.Instrs.back().Op)) {
@@ -148,8 +152,14 @@ struct TChecker {
             Bad("op " + name);
             return;
         }
+        // An empty struct value has no parts: only its loads and stores are left out.
+        const bool movesNothing = MovesNothing(Info, fun, instr);
         for (int i = 0; i < instr.OperandCount; ++i) {
             const auto& op = instr.Operands[i];
+            const bool value = op.Type == TOperand::EType::Tmp || IsValueImm(instr, i);
+            if (value && !movesNothing && Info.ZeroSize(OperandType(fun, Info.Module, op))) {
+                Bad(name + " of empty struct value");
+            }
             if (op.Type == TOperand::EType::Imm && IsValueImm(instr, i)) {
                 int t = op.Imm.TypeId;
                 if (t < 0) {

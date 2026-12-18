@@ -72,6 +72,9 @@ struct TModuleInfo {
 
     const TTypeShape& Shape(int typeId) const;
     const TLayout& Layout(int typeId) const;
+    // An empty struct (nested ones too): a value without parts. TPDE wants at
+    // least one, so the adaptor leaves such values and their copies out.
+    bool ZeroSize(int typeId) const;
 
     NIR::TModule& Module;
     std::vector<TTypeShape> Shapes;
@@ -94,6 +97,9 @@ constexpr u32 InlineMemoryBytes = 256;
 
 // Whether operand `pos` of `instr` is an immediate value (not a symbol or a size).
 bool IsValueImm(const NIR::TInstr& instr, int pos);
+
+// A load or store of a zero-size value: it moves no bytes and the adaptor leaves it out.
+bool MovesNothing(const TModuleInfo& info, const NIR::TFunction& fun, const NIR::TInstr& instr);
 
 struct TImmRec {
     i64 Value;

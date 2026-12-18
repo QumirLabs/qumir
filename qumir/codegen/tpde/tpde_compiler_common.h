@@ -734,6 +734,9 @@ struct TCompilerCommon
         }
         for (int i = 0; i < Ir->ArgCount(); ++i) {
             int local = fun.ArgLocals[i].Idx;
+            if (Info.ZeroSize(fun.LocalTypes[local])) {
+                continue; // not passed
+            }
             u32 off = FrameOff(Ir->LocalValue(local));
             ValueRef arg = this->val_ref(Ir->ArgValue(i));
             const auto& layout = LayoutOf(fun.LocalTypes[local]);
