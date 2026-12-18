@@ -117,6 +117,9 @@ struct TChecker {
             for (const auto& phi : block.Phis) {
                 if (phi.Op == "phi"_op) {
                     define(phi.Dest.Idx);
+                    if (Info.ZeroSize(fun.GetTmpType(phi.Dest.Idx))) {
+                        Bad("phi of empty struct");
+                    }
                 }
             }
             if (block.Instrs.empty() || !IsTerminator(block.Instrs.back().Op)) {
@@ -149,8 +152,14 @@ struct TChecker {
             Bad("op " + name);
             return;
         }
+        // An empty struct value has no parts: only its loads and stores are left out.
+        const bool movesNothing = MovesNothing(Info, fun, instr);
         for (int i = 0; i < instr.OperandCount; ++i) {
             const auto& op = instr.Operands[i];
+            const bool value = op.Type == TOperand::EType::Tmp || IsValueImm(instr, i);
+            if (value && !movesNothing && Info.ZeroSize(OperandType(fun, Info.Module, op))) {
+                Bad(name + " of empty struct value");
+            }
             if (op.Type == TOperand::EType::Imm && IsValueImm(instr, i)) {
                 int t = op.Imm.TypeId;
                 if (t < 0) {

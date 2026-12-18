@@ -98,6 +98,9 @@ constexpr u32 InlineMemoryBytes = 256;
 // Whether operand `pos` of `instr` is an immediate value (not a symbol or a size).
 bool IsValueImm(const NIR::TInstr& instr, int pos);
 
+// A load or store of a zero-size value: it moves no bytes and the adaptor leaves it out.
+bool MovesNothing(const TModuleInfo& info, const NIR::TFunction& fun, const NIR::TInstr& instr);
+
 struct TImmRec {
     i64 Value;
     int TypeId;
@@ -362,8 +365,6 @@ public:
     TReturnLimits ReturnLimits;
 
 private:
-    // Loads and stores of a zero-size value: they move no bytes and are left out.
-    bool MovesNothing(const NIR::TInstr& instr) const;
     EValueRef AddImm(const NIR::TImm& imm, int contextType);
     int VarRefFor(bool isString, int index);
 

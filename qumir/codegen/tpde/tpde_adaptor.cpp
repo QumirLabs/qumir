@@ -58,6 +58,16 @@ constexpr u32 MaxParts = 64;
 
 } // namespace
 
+bool MovesNothing(const TModuleInfo& info, const TFunction& fun, const TInstr& instr) {
+    if (instr.Op == "call"_op) {
+        return false;
+    }
+    if (instr.Dest.Idx >= 0) {
+        return info.ZeroSize(fun.GetTmpType(instr.Dest.Idx));
+    }
+    return instr.Op == "stre"_op && info.ZeroSize(OperandType(fun, info.Module, instr.Operands[0]));
+}
+
 bool IsValueImm(const TInstr& instr, int pos) {
     if (instr.Operands[pos].Type != TOperand::EType::Imm) {
         return false;
@@ -286,22 +296,6 @@ EValueRef TAdaptor::AddImm(const TImm& imm, int contextType) {
     return EValueRef(ImmBit | u32(Imms_.size() - 1));
 }
 
-bool TAdaptor::MovesNothing(const TInstr& instr) const {
-    if (instr.Op == "call"_op) {
-        return false;
-    }
-    if (instr.Dest.Idx >= 0) {
-        return Info.ZeroSize(Fun->GetTmpType(instr.Dest.Idx));
-    }
-    if (instr.Op == "stre"_op) {
-        return Info.ZeroSize(OperandType(*Fun, Info.Module, instr.Operands[0]));
-    }
-    if (instr.Op == "ste"_op || instr.Op == "copy"_op) {
-        return Info.ZeroSize(OperandType(*Fun, Info.Module, instr.Operands[1]));
-    }
-    return false;
-}
-
 bool TAdaptor::switch_func(EFuncRef f) {
     for (const auto& ref : VarRefs_) {
         (ref.IsString ? StrRefs_ : SlotRefs_)[ref.Index] = -1;
@@ -362,10 +356,10 @@ bool TAdaptor::switch_func(EFuncRef f) {
         SuccBegin_[b] = Succs_.size();
 
         for (const auto& phi : block.Phis) {
-            int phiType = fun.GetTmpType(phi.Dest.Idx);
-            if (phi.Op != "phi"_op || Info.ZeroSize(phiType)) {
+            if (phi.Op != "phi"_op) {
                 continue;
             }
+            int phiType = fun.GetTmpType(phi.Dest.Idx);
             TPhiRec rec{EValueRef(phi.Dest.Idx), (u32)PhiVals_.size(), (u32)phi.Operands.size() / 2};
             for (size_t i = 0; i + 1 < phi.Operands.size(); i += 2) {
                 const auto& op = phi.Operands[i];
@@ -394,7 +388,7 @@ bool TAdaptor::switch_func(EFuncRef f) {
         }
 
         for (const auto& instr : block.Instrs) {
-            if (instr.Op == "nop"_op || MovesNothing(instr)) {
+            if (instr.Op == "nop"_op || MovesNothing(Info, fun, instr)) {
                 continue;
             }
             // memcpy/memset copy and zero large memory.
@@ -427,14 +421,8 @@ bool TAdaptor::switch_func(EFuncRef f) {
             for (int i = 0; i < instr.OperandCount; ++i) {
                 const auto& op = instr.Operands[i];
                 if (op.Type == TOperand::EType::Tmp) {
-                    if (Info.ZeroSize(fun.GetTmpType(op.Tmp.Idx))) {
-                        continue; // no value: arg and ret pass nothing
-                    }
                     rec.Pos[i] = EValueRef(op.Tmp.Idx);
                 } else if (op.Type == TOperand::EType::Imm && IsValueImm(instr, i)) {
-                    if (Info.ZeroSize(op.Imm.TypeId)) {
-                        continue;
-                    }
                     rec.Pos[i] = AddImm(op.Imm, -1);
                 } else if (op.Type == TOperand::EType::Local) {
                     UsedLocals_[op.Local.Idx] = 1;

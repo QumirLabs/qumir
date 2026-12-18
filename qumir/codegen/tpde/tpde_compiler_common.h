@@ -1791,9 +1791,6 @@ struct TCompilerCommon
                     continue;
                 }
             }
-            if (args[i] == TAdaptor::INVALID_VALUE_REF) {
-                continue; // a zero-size value: the callee has no such argument
-            }
             ValueRef vr = this->val_ref(args[i]);
             if (Shape(to).Bits == 128 && LayoutOf(to).Kind == TLayout::Scalar) {
                 if (Shape(TypeOf(args[i])).Bits != 128) {
