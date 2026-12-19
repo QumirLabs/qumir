@@ -1019,7 +1019,8 @@ bool TInterpreter::RunLoop(std::optional<int64_t>& retVal) {
                 regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = addr;
             } else if (instr.Operands[1].Type == TVMOperand::EType::Local) {
                 const auto& l = instr.Operands[1].Local;
-                assert(l.Idx >= 0 && frame->StackBase + l.Idx < Runtime.Stack.size());
+                // <=: an empty struct local may end the frame.
+                assert(l.Idx >= 0 && frame->StackBase + l.Idx <= Runtime.Stack.size());
                 int64_t addr = reinterpret_cast<int64_t>(locals + l.Idx); // l.Idx is byte offset from vmcompiler
                 regs.Get<int64_t>(instr.Operands[0].Tmp.Idx) = addr;
             } else {

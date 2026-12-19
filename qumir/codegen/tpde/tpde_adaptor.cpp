@@ -58,6 +58,16 @@ constexpr u32 MaxParts = 64;
 
 } // namespace
 
+bool MovesNothing(const TModuleInfo& info, const TFunction& fun, const TInstr& instr) {
+    if (instr.Op == "call"_op) {
+        return false;
+    }
+    if (instr.Dest.Idx >= 0) {
+        return info.ZeroSize(fun.GetTmpType(instr.Dest.Idx));
+    }
+    return instr.Op == "stre"_op && info.ZeroSize(OperandType(fun, info.Module, instr.Operands[0]));
+}
+
 bool IsValueImm(const TInstr& instr, int pos) {
     if (instr.Operands[pos].Type != TOperand::EType::Imm) {
         return false;
@@ -135,7 +145,9 @@ TModuleInfo::TModuleInfo(TModule& module)
             continue;
         }
         bool ok = flatten(id, 0, l);
-        if (!ok || l.Parts.empty() || l.Parts.size() > MaxParts) {
+        // Of the types without parts only empty structs have values (see ZeroSize).
+        bool noParts = l.Parts.empty() && tt.GetKind(id) != EKind::Struct;
+        if (!ok || noParts || l.Parts.size() > MaxParts) {
             l.Kind = TLayout::Unsupported;
             l.Parts.clear();
             continue;
@@ -172,6 +184,11 @@ const TLayout& TModuleInfo::Layout(int typeId) const {
     return typeId < 0 || typeId >= (int)Layouts.size()
         ? Layouts[I64]
         : Layouts[typeId];
+}
+
+bool TModuleInfo::ZeroSize(int typeId) const {
+    const auto& l = Layout(typeId);
+    return l.Kind == TLayout::Aggregate && l.Parts.empty();
 }
 
 TAdaptor::TAdaptor(TModuleInfo& info, bool link, TReturnLimits returnLimits)
@@ -327,7 +344,9 @@ bool TAdaptor::switch_func(EFuncRef f) {
         Args_.push_back(SretArg_);
     }
     for (u32 i = 0; i < fun.ArgLocals.size(); ++i) {
-        Args_.push_back(ArgValue(i));
+        if (!Info.ZeroSize(fun.LocalTypes[fun.ArgLocals[i].Idx])) {
+            Args_.push_back(ArgValue(i));
+        }
     }
 
     for (u32 b = 0; b < NBlocks_; ++b) {
@@ -360,14 +379,16 @@ bool TAdaptor::switch_func(EFuncRef f) {
             entry.Result = INVALID_VALUE_REF;
             entry.OpBegin = Operands_.size();
             for (u32 i = 0; i < fun.ArgLocals.size(); ++i) {
-                Operands_.push_back(ArgValue(i));
+                if (!Info.ZeroSize(fun.LocalTypes[fun.ArgLocals[i].Idx])) {
+                    Operands_.push_back(ArgValue(i));
+                }
             }
-            entry.OpCount = fun.ArgLocals.size();
+            entry.OpCount = Operands_.size() - entry.OpBegin;
             Insts_.push_back(entry);
         }
 
         for (const auto& instr : block.Instrs) {
-            if (instr.Op == "nop"_op) {
+            if (instr.Op == "nop"_op || MovesNothing(Info, fun, instr)) {
                 continue;
             }
             // memcpy/memset copy and zero large memory.
@@ -428,7 +449,7 @@ bool TAdaptor::switch_func(EFuncRef f) {
                     IsAlloca_[instr.Dest.Idx] = 1;
                     AllocaSize_[instr.Dest.Idx] = std::max<i64>(1, instr.Operands[0].Imm.Value);
                     StaticAllocas_.push_back(EValueRef(instr.Dest.Idx));
-                } else if (Info.Layout(type).Kind != TLayout::Void) {
+                } else if (Info.Layout(type).Kind != TLayout::Void && !Info.ZeroSize(type)) {
                     rec.Result = EValueRef(instr.Dest.Idx);
                 }
             }
