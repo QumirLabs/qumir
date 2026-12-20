@@ -6,10 +6,20 @@ namespace NQumir {
 namespace NIR {
 namespace NPasses {
 
-// Promotes locals whose address is not taken to SSA values: phis at the iterated dominance
-// frontiers of the stores (Cytron et al. 1991), semi-pruned, then trivial and dead phis removed.
-void PromoteLocalsToSSA(TFunction& function, TModule& module);
-void PromoteLocalsToSSA(TModule& module);
+enum class ESsaConstruction {
+    // Implements the sealed-block algorithm from Braun et al., "Simple and
+    // Efficient Construction of Static Single Assignment Form":
+    // https://c9x.me/compile/bib/braun13cc.pdf
+    Braun,
+    // Cytron et al. 1991: phis at the iterated dominance frontiers of the stores.
+    Cytron,
+};
+
+// Cytron: Braun's look-ups cost locals x blocks on wide kernels (QumirLabs/qumirdb#1172).
+inline constexpr ESsaConstruction DefaultSsaConstruction = ESsaConstruction::Cytron;
+
+void PromoteLocalsToSSA(TFunction& function, TModule& module, ESsaConstruction construction = DefaultSsaConstruction);
+void PromoteLocalsToSSA(TModule& module, ESsaConstruction construction = DefaultSsaConstruction);
 
 } // namespace NPasses
 } // namespace NIR

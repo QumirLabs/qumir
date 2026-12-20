@@ -69,6 +69,8 @@ add_library(qumir
     ir/passes/transforms/de_ssa.cpp
     ir/passes/transforms/locals2ssa.h
     ir/passes/transforms/locals2ssa.cpp
+    ir/passes/transforms/locals2ssa_common.h
+    ir/passes/transforms/locals2ssa_cytron.cpp
     ir/passes/transforms/pipeline.h
     ir/passes/transforms/debug_async.cpp
     ir/passes/transforms/pipeline.cpp

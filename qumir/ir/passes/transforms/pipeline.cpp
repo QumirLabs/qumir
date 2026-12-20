@@ -14,8 +14,8 @@ namespace NPasses {
 
 using namespace NLiterals;
 
-void Pipeline(TFunction& function, TModule& module) {
-    PromoteLocalsToSSA(function, module);
+void Pipeline(TFunction& function, TModule& module, ESsaConstruction construction) {
+    PromoteLocalsToSSA(function, module, construction);
     ConstFold(function, module);
     // remove str_release(nullptr)
     // TODO: dont'generate them in the first place
