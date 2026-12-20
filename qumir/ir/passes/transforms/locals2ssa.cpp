@@ -37,11 +37,8 @@ struct TPhiSlot {
     int Position;
 };
 
-// Places phis at the iterated dominance frontiers of the stores and renames the loads in one walk
-// over the dominator tree: Cytron et al., "Efficiently Computing Static Single Assignment Form and
-// the Control Dependence Graph", TOPLAS 1991, doi:10.1145/115372.115320. A load costs O(1); the
-// on-demand look-ups of Braun et al. (CC 2013) visit every block between a load and its store, so a
-// loop over many locals cost locals x blocks.
+// Cytron et al. 1991 (doi:10.1145/115372.115320): phis at the iterated dominance frontiers of the
+// stores, then one renaming walk over the dominator tree, so a load costs O(1).
 struct TSSABuilder {
     TSSABuilder(TModule& module, TFunction& function)
         : Module(module)
@@ -141,7 +138,9 @@ struct TSSABuilder {
                     if (Idom[pred] < 0) {
                         continue;
                     }
-                    idom = idom < 0 ? pred : Intersect(pred, idom);
+                    idom = (idom < 0)
+                        ? pred
+                        : Intersect(pred, idom);
                 }
                 if (Idom[block] != idom) {
                     Idom[block] = idom;
@@ -185,10 +184,8 @@ struct TSSABuilder {
         return left;
     }
 
-    // Semi-pruned placement (Briggs et al., "Practical Improvements to the Construction and
-    // Destruction of Static Single Assignment Form", SP&E 1998,
-    // doi:10.1002/(SICI)1097-024X(19980710)28:8<859::AID-SPE188>3.0.CO;2-8): only a local that some
-    // block loads before storing it can need a phi.
+    // Semi-pruned (Briggs et al. 1998): only a local that some block loads before storing it
+    // can need a phi.
     void PlacePhis() {
         const int localCount = Function.LocalTypes.size();
         const int blockCount = Function.Blocks.size();
@@ -452,7 +449,7 @@ struct TSSABuilder {
         }
         if (!same) {
             // undef: TODO
-            same = TOperand{TImm{0, Module.Types.I(EKind::Undef)}};
+            same = Undef();
         }
 
         // Removed before its users: a user that becomes trivial can lead back
@@ -470,7 +467,7 @@ struct TSSABuilder {
         return Resolve(*same);
     }
 
-    // Minimal placement also puts phis where a local is dead (a loop header for a temporary
+    // Semi-pruned placement also puts phis where a local is dead (a loop header for a temporary
     // of the body); keep only the placed phis that a non-phi use or a kept phi reads.
     void RemoveDeadPhis() {
         std::vector<int> placedOf(Function.NextTmpIdx, -1);
