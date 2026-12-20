@@ -187,6 +187,33 @@ int64_t DiamondsResult(int locals, int diamonds, int64_t arg) {
     return sum;
 }
 
+// A loop whose body is a chain of blocks, block k adds local k; the locals are stored once,
+// before the loop. Locals: 0 the argument, 1 the sum, 2 the counter, 3.. the summands.
+void EmitLoopOverLocals(TLocalsFunction& f, int summands) {
+    auto& b = f.Builder;
+    for (int k = 0; k < summands; ++k) {
+        f.Store(3 + k, f.Op("+"_op, f.Load(0), f.Imm(k)));
+    }
+    f.Store(1, f.Imm(0));
+    f.Store(2, f.Imm(0));
+    const TLabel header = b.NewLabel(), exit = b.NewLabel();
+    f.Jmp(header);
+    f.Begin(header);
+    const TLabel first = b.NewLabel();
+    f.Cmp(f.Op("<"_op, f.Load(2), f.Imm(3), true), first, exit);
+    f.Begin(first);
+    for (int k = 0; k < summands; ++k) {
+        f.Store(1, f.Op("+"_op, f.Load(1), f.Load(3 + k)));
+        const TLabel next = b.NewLabel();
+        f.Jmp(next);
+        f.Begin(next);
+    }
+    f.Store(2, f.Op("+"_op, f.Load(2), f.Imm(1)));
+    f.Jmp(header);
+    f.Begin(exit);
+    b.Emit0("ret"_op, {f.Load(1)});
+}
+
 } // namespace
 
 TEST(IRType, VectorInterningPreservesElementTypeAndCount) {
@@ -776,6 +803,43 @@ TEST(CfgTest, PromoteLocalsToSSAManyTrivialPhisScaleLinearly) {
     TInterpreter interpreter(f.Module, compiler, out, in);
     for (int64_t arg : {0, 5, 100}) {
         EXPECT_EQ(interpreter.EvalRaw(function, {arg}, {}), DiamondsResult(locals, diamonds, arg));
+    }
+}
+
+TEST(CfgTest, PromoteLocalsToSSALoopInvariantLocalsScaleLinearly) {
+    auto promote = [&](int summands) {
+        TLocalsFunction f(3 + summands, 1);
+        EmitLoopOverLocals(f, summands);
+        const auto start = std::chrono::steady_clock::now();
+        PromoteLocalsToSSA(f.Module.Functions.front(), f.Module);
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    };
+    // Look-ups that walked from a load back to its store cost locals x blocks: 4x the summands took 16x the time.
+    double small = 1e9;
+    double large = 1e9;
+    for (int run = 0; run < 3; ++run) {
+        small = std::min(small, promote(1000));
+        large = std::min(large, promote(4000));
+    }
+    EXPECT_LT(large, 8 * small);
+
+    const int summands = 300;
+    TLocalsFunction f(3 + summands, 1);
+    EmitLoopOverLocals(f, summands);
+    auto& function = f.Module.Functions.front();
+    NPasses::Pipeline(function, f.Module);
+    ExpectDefinedTmps(function);
+    for (const auto& block : function.Blocks) {
+        for (const auto& instr : block.Instrs) {
+            EXPECT_FALSE(instr.Op == "stre"_op || (instr.Op == "load"_op && instr.Operands[0].Local.Idx != 0));
+        }
+    }
+    TVMCompiler compiler(f.Module);
+    std::ostringstream out;
+    std::istringstream in;
+    TInterpreter interpreter(f.Module, compiler, out, in);
+    for (int64_t arg : {0, 5, -7}) {
+        EXPECT_EQ(interpreter.EvalRaw(function, {arg}, {}), 3 * (summands * arg + summands * (summands - 1) / 2));
     }
 }
 
