@@ -539,6 +539,7 @@ const std::vector<std::string>& TrickyIdentifiers() {
         "|", "||", "a|b", "|a", "a|", "\\", "\\|", "|\\", "\\n", "\\\\|", " x", ")x", " ", ")", "\tx", "\nx", "\rx", "\vx", "\fx",
         "<<", "<=", ">=", ">>", "a\\nb", "| |", "|)|", " |)\t\n\r\\|", "x |y\\z| w",
         "true", "\xD0\xBD\xD1\x86", "\xD0\xB8\xD0\xBB\xD0\xB8", "\xD0\xBD\xD0\xB5",
+        "\x01" "a", "a\x01" "b\x1f" "c\x7f", "\x7f", "a\\xy", "\\x01",
     };
     return names;
 }
@@ -647,11 +648,29 @@ TEST(CoreIdentifierQuotingTest, EscapesInBars) {
     EXPECT_EQ(read("|a\\nb\\tc\\rd|"), "a\nb\tc\rd");
     EXPECT_EQ(read("|\\ x|"), " x");
     EXPECT_EQ(read("|\\)x|"), ")x");
+    EXPECT_EQ(read("|\\x01" "a\\x1Fb\\x7f|"), "\x01" "a\x1f" "b\x7f");
+    EXPECT_EQ(read("|a\\\\xy|"), "a\\xy");
     // Names without a backslash are read as before; an unknown escape stays verbatim.
     EXPECT_EQ(read("|a b.c|"), "a b.c");
     EXPECT_EQ(read("|a\\qb|"), "a\\qb");
+    EXPECT_EQ(read("|a\\x4|"), "a\\x4");
+    EXPECT_EQ(read("|a\\xg1|"), "a\\xg1");
     EXPECT_EQ(read("||"), "||");
     EXPECT_EQ(read("|"), "|");
+}
+
+// The text holds no raw control byte: each prints as \xHH unless it has its own escape.
+TEST(CoreIdentifierQuotingTest, ControlBytesPrintAsHex) {
+    for (const auto& [name, text] : std::vector<std::pair<std::string, std::string>>{
+        {"a\x01" "b\x1f" "c\x7f", "|a\\x01b\\x1fc\\x7f|"},
+        {"a\\xy", "|a\\\\xy|"},
+        {"a\tb", "|a\\tb|"},
+    }) {
+        SCOPED_TRACE(text);
+        auto var = MakeIntrusive<NQumir::NAst::TVarStmt>(
+            NQumir::TLocation{}, name, NQumir::NTest::TestTypes().Make<NQumir::NAst::TBoolType>());
+        EXPECT_EQ(PrintAst(var, TPrintOptions{.Pretty = false}), "(var " + text + " bool)");
+    }
 }
 
 TEST(CoreIdentifierQuotingTest, EmptyNameIsRejected) {

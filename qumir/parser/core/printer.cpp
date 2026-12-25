@@ -2,6 +2,7 @@
 #include "lexer.h"
 
 #include <cmath>
+#include <format>
 #include <iomanip>
 #include <limits>
 #include <map>
@@ -325,7 +326,15 @@ void TPrinter::PrintIdentifier(const std::string& value) {
             case '\f': *Out << "\\f"; break;
             // A leading space or ')' would make "|" a lone identifier.
             case ' ': case ')': *Out << (i == 0 ? "\\" : "") << value[i]; break;
-            default: *Out << value[i];
+            default: {
+                // Any other control byte as \xHH, so that the text holds none.
+                const auto byte = static_cast<unsigned char>(value[i]);
+                if (byte < 0x20 || byte == 0x7f) {
+                    *Out << std::format("\\x{:02x}", byte);
+                } else {
+                    *Out << value[i];
+                }
+            }
         }
     }
     *Out << '|';
