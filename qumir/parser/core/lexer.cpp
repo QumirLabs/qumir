@@ -235,6 +235,7 @@ Escapes:
 
 #include <algorithm>
 #include <cctype>
+#include <charconv>
 #include <optional>
 #include <stdexcept>
 #include <string>
@@ -373,7 +374,8 @@ void TTokenStream::Read() {
                 while (In.peek() != Eof && In.peek() != '|') {
                     char ch = Take();
                     if (ch == '\\' && In.peek() != Eof) {
-                        // Escapes: \| \\ \n \t \r \v \f, "\ " and "\)" (a leading space or ')'); others stay verbatim.
+                        // Escapes: \| \\ \n \t \r \v \f, "\ " and "\)" (a leading space or ')'), \xHH (a byte
+                        // in two hex digits); others stay verbatim.
                         switch (In.peek()) {
                             case '|': case '\\': case ' ': case ')': ch = Take(); break;
                             case 'n': Take(); ch = '\n'; break;
@@ -381,6 +383,22 @@ void TTokenStream::Read() {
                             case 'r': Take(); ch = '\r'; break;
                             case 'v': Take(); ch = '\v'; break;
                             case 'f': Take(); ch = '\f'; break;
+                            case 'x': {
+                                Take();
+                                std::string digits;
+                                while (digits.size() < 2 && In.peek() != Eof && std::isxdigit(In.peek())) {
+                                    digits += Take();
+                                }
+                                if (digits.size() < 2) {
+                                    // Not an escape: kept verbatim, like the others.
+                                    name += "\\x" + digits;
+                                    continue;
+                                }
+                                unsigned char byte = 0;
+                                std::from_chars(digits.data(), digits.data() + 2, byte, 16);
+                                ch = static_cast<char>(byte);
+                                break;
+                            }
                             default: break;
                         }
                     }

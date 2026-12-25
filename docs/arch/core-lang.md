@@ -106,10 +106,12 @@ and non-ASCII characters. A colon can occur inside a name, as in
 operator character, not an ordinary identifier character.
 
 Inside `|...|`, `\|` is a bar, `\\` a backslash, and `\n \t \r \v \f` the control
-characters. `\ ` (backslash, space) and `\)` are a space and `)`; the printer
-uses them as the first character. Any other `\` stays verbatim. The empty name
-cannot be printed. The printer quotes every name that does not read back as one
-identical identifier both right after `(` and elsewhere (for example `|<<|`).
+characters. `\xHH` is the byte with the hex code `HH`; the printer uses it for
+every other byte below 0x20 and for 0x7f (`\x01`). `\ ` (backslash, space) and
+`\)` are a space and `)`; the printer uses them as the first character. Any
+other `\` stays verbatim. The empty name cannot be printed. The printer quotes
+every name that does not read back as one identical identifier both right after
+`(` and elsewhere (for example `|<<|`).
 
 Strings use double quotes and characters use single quotes. Escapes include
 `\n`, `\t`, `\\`, `\"`, and `\'`. Boolean literals are `#t` and `#f`.
