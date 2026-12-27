@@ -7,6 +7,7 @@ When in doubt about how to implement something or how it fits into the project, 
 * File PRs against `master`.
 * One fix or one feature per PR. Do not stack PRs on top of each other: open the next one after the previous one is merged.
 * PRs are squash-merged, so the PR title becomes the commit title on `master`. Keep it to one line that says what the change does.
+* Commit messages use only ASCII, Russian letters and `№`; CI checks them with `tools/check_commits.py`.
 * Every fix comes with a test that fails without it: a case in `test/regtest/cases/` with its golden in `test/regtest/goldens/`, or a unit test in `test/`. A compile error is tested by a regression case whose golden holds the error text. One small test per bug is usually enough.
 * CI must pass. Tests use GoogleTest and are built with `-DQUMIR_BUILD_TESTS=ON`; run them with `ctest --test-dir build --output-on-failure`.
 * Keep the diff small: do not reformat or refactor code that the change does not need.
