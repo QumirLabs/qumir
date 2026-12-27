@@ -192,6 +192,14 @@ Literals:
       0
       42
 
+  Hex:
+      0x0
+      0xFF
+      0XdeadBEEF
+      0xFFFFFFFFFFFFFFFF
+      A hex literal has 1 to 16 hex digits. Its 64-bit pattern is the i64 value,
+      so 0xFFFFFFFFFFFFFFFF is -1, and (: 0xFFFFFFFFFFFFFFFF u64) is 2^64-1.
+
   Float:
       1.23
       0.0
@@ -355,6 +363,40 @@ void TTokenStream::Read() {
         } else if (Operators.contains(next)) {
             auto ch = Take();
             emitOperator(TOperator((uint64_t)ch), std::string(1, ch), tokenLocation);
+        } else if (next == '0' && [&]() {
+            In.get();
+            auto second = In.peek();
+            In.unget(next);
+            return second == 'x' || second == 'X';
+        }()) {
+            std::string rawValue;
+            rawValue += Take();
+            rawValue += Take();
+            std::string digits;
+            while (In.peek() != Eof && std::isxdigit(In.peek())) {
+                digits += Take();
+            }
+            if (digits.empty()) {
+                throw std::runtime_error("expected hex digit after 0x at " + CurrentLocation.ToString());
+            }
+            if (digits.size() > 16) {
+                throw std::runtime_error("hex literal has more than 16 digits at " + CurrentLocation.ToString());
+            }
+            if (In.peek() != Eof && IsIdentContinue(In.peek())) {
+                throw std::runtime_error("unexpected character after hex literal at " + CurrentLocation.ToString());
+            }
+            uint64_t value = 0;
+            auto [ptr, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), value, 16);
+            if (ec != std::errc()) {
+                throw std::runtime_error("invalid hex literal at " + CurrentLocation.ToString());
+            }
+            rawValue += digits;
+            Tokens.emplace_back(TToken {
+                .Value = {.i64 = static_cast<int64_t>(value)},
+                .RawValue = rawValue,
+                .Type = TToken::Integer,
+                .Location = tokenLocation,
+            });
         } else if (std::isdigit(next) || next == '.' || (next == '-' && [&]() {
             In.get();
             auto second = In.peek();

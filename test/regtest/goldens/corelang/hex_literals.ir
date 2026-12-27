@@ -1,0 +1,37 @@
+function <main> () { ; void
+  block {
+    label: label(0)
+    + tmp(0,i64) = imm(16,i64) imm(255,i64) 
+    arg tmp(0,i64) 
+    arg imm(0,i64) 
+    call output_int64 
+    arg imm(1,ptr to i8) 
+    call output_string 
+    arg imm(4294967295,i64) 
+    arg imm(0,i64) 
+    call output_int64 
+    arg imm(1,ptr to i8) 
+    call output_string 
+    > tmp(1,i1) = imm(-1,u64) imm(9223372036854775807,u64) 
+    arg tmp(1,i1) 
+    call output_bool 
+    arg imm(1,ptr to i8) 
+    call output_string 
+    arg imm(-1,i64) 
+    arg imm(0,i64) 
+    call output_int64 
+    arg imm(1,ptr to i8) 
+    call output_string 
+    & tmp(2,i64) = imm(61680,i64) imm(255,i64) 
+    arg tmp(2,i64) 
+    arg imm(0,i64) 
+    call output_int64 
+    arg imm(2,ptr to i8) 
+    call output_string 
+    jmp label(1) 
+  }
+  block {
+    label: label(1)
+    ret 
+  }
+}

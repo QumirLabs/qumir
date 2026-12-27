@@ -116,6 +116,10 @@ every name that does not read back as one identical identifier both right after
 Strings use double quotes and characters use single quotes. Escapes include
 `\n`, `\t`, `\\`, `\"`, and `\'`. Boolean literals are `#t` and `#f`.
 Decimal numbers include `123`, `-42`, `1.25`, `.5`, and `3e-2`.
+Integer literals may also be hexadecimal: `0x` or `0X` followed by 1 to 16 hex
+digits. The 64-bit pattern is the `i64` value, so `0xFFFFFFFFFFFFFFFF` is `-1`
+as a plain literal and 2^64-1 as `(: 0xFFFFFFFFFFFFFFFF u64)`. There is no sign
+form; write `(- 0 0x10)`.
 
 The special spelling `<main>` names the entry function. `nil` represents a
 missing expression or type in compiler-oriented syntax; it is not a general

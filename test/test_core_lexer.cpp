@@ -145,6 +145,29 @@ TEST(CoreLexerTest, LiteralsAndBarIdentifiers) {
     ExpectOp(tokens.Next(), NQumir::NAst::TOperator((uint64_t)-1));
 }
 
+TEST(CoreLexerTest, HexIntegerLiterals) {
+    struct TCase {
+        const char* Source;
+        int64_t Value;
+    };
+    const TCase cases[] = {
+        {"0x0", 0},
+        {"0xff", 255},
+        {"0XFF", 255},
+        {"0x10", 16},
+        {"0x7FFFFFFFFFFFFFFF", INT64_MAX},
+        {"0xFFFFFFFFFFFFFFFF", -1},
+    };
+    for (const auto& c : cases) {
+        std::istringstream input(c.Source);
+        TTokenStream tokens(input);
+        auto token = tokens.Next();
+        EXPECT_EQ(token.Type, TToken::Integer) << c.Source;
+        EXPECT_EQ(token.Value.i64, c.Value) << c.Source;
+        EXPECT_EQ(token.RawValue, c.Source);
+    }
+}
+
 TEST(CoreWrappedTokenStreamTest, Window) {
     std::istringstream input("(block x)");
     TTokenStream base(input);
