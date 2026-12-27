@@ -795,6 +795,9 @@ std::expected<int64_t, TError> TInterpreter::InvokePrepared(TFunction& function,
             return std::unexpected(TError("function `" + name + "' suspended on await"));
         }
         return future.await_resume().value_or(0);
+    } catch (const TError& e) {
+        // Pass runtime and extern errors through unchanged, location included.
+        return std::unexpected(e);
     } catch (const std::exception& e) {
         return std::unexpected(TError("function `" + name + "' failed: " + e.what()));
     }
