@@ -1,3 +1,18 @@
+# Translations are compiled into the library: qumir_po2cpp turns each .po file into
+# a sorted constant table on the build host.
+add_library(qumir_po STATIC
+    i18n/po.h
+    i18n/po.cpp
+)
+target_compile_features(qumir_po PUBLIC cxx_std_23)
+add_executable(qumir_po2cpp i18n/po2cpp.cpp)
+target_link_libraries(qumir_po2cpp PRIVATE qumir_po)
+add_custom_command(
+    OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/catalog_ru.cpp
+    COMMAND qumir_po2cpp ${CMAKE_CURRENT_SOURCE_DIR}/i18n/ru.po
+        ${CMAKE_CURRENT_BINARY_DIR}/catalog_ru.cpp NQumir::RussianCatalog
+    DEPENDS qumir_po2cpp ${CMAKE_CURRENT_SOURCE_DIR}/i18n/ru.po)
+
 add_library(qumir
     modules/system/system.h
     modules/system/system.cpp
@@ -111,6 +126,9 @@ add_library(qumir
     semantics/type_annotation/type_annotation.cpp
     error.h
     error.cpp
+    i18n/catalog.h
+    i18n/catalog.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/catalog_ru.cpp
     location.h
     optional.h
     future.h
