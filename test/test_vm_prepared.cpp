@@ -32,6 +32,13 @@ extern "C" int64_t qumir_prepared_throw(int64_t x) {
     return x;
 }
 
+extern "C" int64_t qumir_prepared_throw_error(int64_t x) {
+    if (x < 0) {
+        throw TError(TLocation{3, 14, 5}, "kernel row error");
+    }
+    return x;
+}
+
 namespace {
 
 struct TPair {
@@ -341,6 +348,20 @@ TEST(VMPrepared, ExternExceptionBecomesError) {
     EXPECT_NE(failed.error().ToString().find("negative argument"), std::string::npos)
         << failed.error().ToString();
     // The interpreter stays usable after the failure.
+    EXPECT_EQ(instance.Interpreter.Invoke(entry, {7}), 7);
+}
+
+TEST(VMPrepared, ExternErrorPassesThroughUnchanged) {
+    TProgram program(R"((block
+      (fun qumir_prepared_throw_error ((var x i64)) -> i64 (attrs extern) (block))
+      (fun entry ((var x i64)) -> i64 (block (return (call qumir_prepared_throw_error x))))))");
+    auto& entry = program.Get("entry");
+    ASSERT_TRUE(program.Compiler.Prepare({&entry}));
+    TInstance instance(program);
+    ASSERT_TRUE(instance.Interpreter.Initialize());
+    auto failed = instance.Interpreter.Invoke(entry, {-1});
+    ASSERT_FALSE(failed);
+    EXPECT_EQ(failed.error().ToString(), TError(TLocation{3, 14, 5}, "kernel row error").ToString());
     EXPECT_EQ(instance.Interpreter.Invoke(entry, {7}), 7);
 }
 
