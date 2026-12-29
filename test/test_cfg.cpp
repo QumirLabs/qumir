@@ -14,7 +14,11 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
+#include <map>
 #include <memory>
+#include <random>
+#include <regex>
 #include <set>
 #include <sstream>
 
@@ -185,6 +189,191 @@ int64_t DiamondsResult(int locals, int diamonds, int64_t arg) {
         sum += values[i];
     }
     return sum;
+}
+
+// A loop whose body is a chain of blocks, block k adds local k; the locals are stored once,
+// before the loop. Locals: 0 the argument, 1 the sum, 2 the counter, 3.. the summands.
+void EmitLoopOverLocals(TLocalsFunction& f, int summands) {
+    auto& b = f.Builder;
+    for (int k = 0; k < summands; ++k) {
+        f.Store(3 + k, f.Op("+"_op, f.Load(0), f.Imm(k)));
+    }
+    f.Store(1, f.Imm(0));
+    f.Store(2, f.Imm(0));
+    const TLabel header = b.NewLabel(), exit = b.NewLabel();
+    f.Jmp(header);
+    f.Begin(header);
+    const TLabel first = b.NewLabel();
+    f.Cmp(f.Op("<"_op, f.Load(2), f.Imm(3), true), first, exit);
+    f.Begin(first);
+    for (int k = 0; k < summands; ++k) {
+        f.Store(1, f.Op("+"_op, f.Load(1), f.Load(3 + k)));
+        const TLabel next = b.NewLabel();
+        f.Jmp(next);
+        f.Begin(next);
+    }
+    f.Store(2, f.Op("+"_op, f.Load(2), f.Imm(1)));
+    f.Jmp(header);
+    f.Begin(exit);
+    b.Emit0("ret"_op, {f.Load(1)});
+}
+
+// A random structured function: assignments, if-else, loops with conditional break and continue,
+// so every block is reachable. Local 0 is the argument; with an odd seed local 1 has its address taken.
+struct TRandomFunction {
+    TRandomFunction(TLocalsFunction& f, uint32_t seed, int locals, bool initialize)
+        : F(f)
+        , Rng(seed)
+        , Locals(locals)
+    {
+        if (seed % 2 == 1) {
+            F.Builder.SetType(F.Builder.Emit1("lea"_op, {TLocal{1}}), F.I64);
+        }
+        for (int local = 1; initialize && local < Locals; ++local) {
+            F.Store(local, F.Imm(local));
+        }
+        Statements(0, 3 + Pick(4), TLabel{-1}, TLabel{-1});
+        F.Builder.Emit0("ret"_op, {F.Load(Pick(Locals))});
+    }
+
+    int Pick(int n) {
+        return Rng() % n;
+    }
+
+    TOperand Value() {
+        if (Pick(3) == 0) {
+            return F.Imm(Pick(100));
+        }
+        return F.Load(Pick(Locals));
+    }
+
+    TOperand Condition() {
+        return F.Op("<"_op, F.Load(Pick(Locals)), F.Imm(Pick(50)), true);
+    }
+
+    void Statements(int depth, int count, TLabel breakLabel, TLabel continueLabel) {
+        auto& b = F.Builder;
+        for (int i = 0; i < count; ++i) {
+            const int kind = Pick(depth < 3 ? 6 : 2);
+            if (kind == 2 || kind == 3) {
+                const TLabel then = b.NewLabel(), otherwise = b.NewLabel(), join = b.NewLabel();
+                F.Cmp(Condition(), then, otherwise);
+                F.Begin(then);
+                Statements(depth + 1, Pick(3), breakLabel, continueLabel);
+                F.Jmp(join);
+                F.Begin(otherwise);
+                Statements(depth + 1, Pick(3), breakLabel, continueLabel);
+                F.Jmp(join);
+                F.Begin(join);
+            } else if (kind == 4) {
+                const TLabel header = b.NewLabel(), body = b.NewLabel(), exit = b.NewLabel();
+                F.Jmp(header);
+                F.Begin(header);
+                F.Cmp(Condition(), body, exit);
+                F.Begin(body);
+                Statements(depth + 1, 1 + Pick(3), exit, header);
+                F.Jmp(header);
+                F.Begin(exit);
+            } else if (kind == 5 && breakLabel.Idx >= 0) {
+                const TLabel next = b.NewLabel();
+                F.Cmp(Condition(), Pick(2) == 0 ? breakLabel : continueLabel, next);
+                F.Begin(next);
+            } else {
+                F.Store(1 + Pick(Locals - 1), F.Op("+"_op, F.Load(Pick(Locals)), Value()));
+            }
+        }
+    }
+
+    TLocalsFunction& F;
+    std::mt19937 Rng;
+    int Locals;
+};
+
+// The IR as text, with phi tmps named in the order the instructions reach them and the phis of a
+// block sorted by that name: the builders number and order phis differently.
+std::vector<std::string> NormalizedIR(const TFunction& function) {
+    std::map<int, std::pair<const TPhi*, TLabel>> phis;
+    for (const auto& block : function.Blocks) {
+        for (const auto& phi : block.Phis) {
+            if (phi.Op == "phi"_op) {
+                phis[phi.Dest.Idx] = {&phi, block.Label};
+            }
+        }
+    }
+    std::map<int, int> names;
+    std::vector<int> queue;
+    auto text = [&](const TOperand& op) -> std::string {
+        switch (op.Type) {
+            case TOperand::EType::Tmp: {
+                if (!phis.contains(op.Tmp.Idx)) {
+                    return "t" + std::to_string(op.Tmp.Idx);
+                }
+                auto [it, added] = names.emplace(op.Tmp.Idx, (int)names.size());
+                if (added) {
+                    queue.push_back(op.Tmp.Idx);
+                }
+                return "p" + std::to_string(it->second);
+            }
+            case TOperand::EType::Imm: {
+                return "imm " + std::to_string(op.Imm.Value) + ":" + std::to_string(op.Imm.TypeId);
+            }
+            case TOperand::EType::Label: {
+                return "L" + std::to_string(op.Label.Idx);
+            }
+            case TOperand::EType::Local: {
+                return "local " + std::to_string(op.Local.Idx);
+            }
+            case TOperand::EType::Slot: {
+                return "slot " + std::to_string(op.Slot.Idx);
+            }
+        }
+        return {};
+    };
+    std::map<int, std::vector<std::string>> instrs;
+    for (const auto& block : function.Blocks) {
+        for (const auto& instr : block.Instrs) {
+            std::string line = "t" + std::to_string(instr.Dest.Idx) + " = " + std::to_string(uint64_t(instr.Op));
+            for (int i = 0; i < instr.OperandCount; ++i) {
+                line += " " + text(instr.Operands[i]);
+            }
+            instrs[block.Label.Idx].push_back(line);
+        }
+    }
+    std::map<std::pair<int, int>, std::string> phiLines;
+    size_t named = 0;
+    auto nameOperands = [&]() {
+        for (; named < queue.size(); ++named) {
+            const int tmp = queue[named];
+            const auto [phi, label] = phis.at(tmp);
+            std::string line = "p" + std::to_string(names.at(tmp)) + ":"
+                + std::to_string(function.GetTmpType(tmp)) + " = phi";
+            for (const auto& op : phi->Operands) {
+                line += " " + text(op);
+            }
+            phiLines[{label.Idx, names.at(tmp)}] = line;
+        }
+    };
+    nameOperands();
+    // Phis that no instruction reaches get their names last, in block order.
+    for (const auto& block : function.Blocks) {
+        for (const auto& phi : block.Phis) {
+            if (phi.Op == "phi"_op) {
+                text(TOperand{phi.Dest});
+            }
+        }
+    }
+    nameOperands();
+    std::vector<std::string> lines;
+    for (const auto& block : function.Blocks) {
+        lines.push_back("L" + std::to_string(block.Label.Idx) + ":");
+        for (auto it = phiLines.lower_bound({block.Label.Idx, 0}); it != phiLines.end() && it->first.first == block.Label.Idx; ++it) {
+            lines.push_back(it->second);
+        }
+        for (const auto& line : instrs[block.Label.Idx]) {
+            lines.push_back(line);
+        }
+    }
+    return lines;
 }
 
 } // namespace
@@ -416,7 +605,16 @@ std::string s = R"(
     EXPECT_EQ(rpo, (std::vector<TLabel>{{0}, {2}, {4}, {1}, {3}}));
 }
 
-TEST(CfgTest, PromoteLocalsToSSAWhile) {
+// The SSA tests run against both builders.
+class PromoteLocalsToSSATest : public ::testing::TestWithParam<ESsaConstruction> {};
+
+INSTANTIATE_TEST_SUITE_P(Builders, PromoteLocalsToSSATest,
+    ::testing::Values(ESsaConstruction::Braun, ESsaConstruction::Cytron),
+    [](const ::testing::TestParamInfo<ESsaConstruction>& info) {
+        return std::string(info.param == ESsaConstruction::Braun ? "Braun" : "Cytron");
+    });
+
+TEST_P(PromoteLocalsToSSATest, While) {
 std::string s = R"(
 алг
 нач
@@ -438,12 +636,12 @@ std::string s = R"(
 
     function.Print(std::cout, module);
 
-    PromoteLocalsToSSA(function, module);
+    PromoteLocalsToSSA(function, module, GetParam());
 
     function.Print(std::cout, module);
 }
 
-TEST(CfgTest, PromoteLocalsToSSAFor) {
+TEST_P(PromoteLocalsToSSATest, For) {
 std::string s = R"(
 алг
 нач
@@ -465,12 +663,12 @@ std::string s = R"(
 
     function.Print(std::cout, module);
 
-    PromoteLocalsToSSA(function, module);
+    PromoteLocalsToSSA(function, module, GetParam());
 
     function.Print(std::cout, module);
 }
 
-TEST(CfgTest, PromoteLocalsToSSAFactorial) {
+TEST_P(PromoteLocalsToSSATest, Factorial) {
 std::string s = R"(
 алг цел факториал(цел число)
 нач
@@ -492,7 +690,7 @@ std::string s = R"(
 
     function.Print(std::cout, module);
 
-    PromoteLocalsToSSA(function, module);
+    PromoteLocalsToSSA(function, module, GetParam());
 
     function.Print(std::cout, module);
 
@@ -502,7 +700,7 @@ std::string s = R"(
 
 }
 
-TEST(CfgTest, PromoteLocalsToSSAContinue) {
+TEST_P(PromoteLocalsToSSATest, Continue) {
 std::string s = R"(
 алг
 нач
@@ -530,12 +728,12 @@ std::string s = R"(
 
     function.Print(std::cout, module);
 
-    PromoteLocalsToSSA(function, module);
+    PromoteLocalsToSSA(function, module, GetParam());
 
     function.Print(std::cout, module);
 }
 
-TEST(CfgTest, PromoteLocalsToSSASelfReferencingPhiInUnreachableLoop) {
+TEST_P(PromoteLocalsToSSATest, SelfReferencingPhiInUnreachableLoop) {
     // A loop that cannot be entered from the entry gives a phi made only of its own value.
     NIR::TModule module;
     NIR::TBuilder builder(module);
@@ -561,11 +759,11 @@ TEST(CfgTest, PromoteLocalsToSSASelfReferencingPhiInUnreachableLoop) {
 
     auto& function = module.Functions.front();
     BuildCfg(function);
-    PromoteLocalsToSSA(function, module);
+    PromoteLocalsToSSA(function, module, GetParam());
     ExpectDefinedTmps(function);
 }
 
-TEST(CfgTest, PromoteLocalsToSSAExitFromNestedLoopsInsideLoop) {
+TEST_P(PromoteLocalsToSSATest, ExitFromNestedLoopsInsideLoop) {
     // A search loop nested in an outer loop leaves both loops for the code after the search.
     // Locals: 0 total, 1 row, 2 g, 3 probes, 4 m, 5 found.
     TLocalsFunction f(6);
@@ -627,11 +825,11 @@ TEST(CfgTest, PromoteLocalsToSSAExitFromNestedLoopsInsideLoop) {
 
     auto& function = f.Module.Functions.front();
     BuildCfg(function);
-    PromoteLocalsToSSA(function, f.Module);
+    PromoteLocalsToSSA(function, f.Module, GetParam());
     ExpectDefinedTmps(function);
 }
 
-TEST(CfgTest, PromoteLocalsToSSATrivialPhisInsideLoop) {
+TEST_P(PromoteLocalsToSSATest, TrivialPhisInsideLoop) {
     // Two diamonds join a value in front of and inside a loop; some of their phis are trivial,
     // and removing one leads to the phi that is being removed.
     // Locals: 0 flag (argument), 1 shift, 2 capacity, 3 g, 4 probes, 5 step, 6 found.
@@ -688,11 +886,11 @@ TEST(CfgTest, PromoteLocalsToSSATrivialPhisInsideLoop) {
 
     auto& function = f.Module.Functions.front();
     BuildCfg(function);
-    PromoteLocalsToSSA(function, f.Module);
+    PromoteLocalsToSSA(function, f.Module, GetParam());
     ExpectDefinedTmps(function);
 }
 
-TEST(CfgTest, PromoteLocalsToSSAUnreachableSinglePredecessorCycles) {
+TEST_P(PromoteLocalsToSSATest, UnreachableSinglePredecessorCycles) {
     // Unreachable blocks form a self-loop and a two-block cycle, each block with one predecessor.
     NIR::TModule module;
     NIR::TBuilder builder(module);
@@ -723,7 +921,7 @@ TEST(CfgTest, PromoteLocalsToSSAUnreachableSinglePredecessorCycles) {
 
     auto& function = module.Functions.front();
     BuildCfg(function);
-    PromoteLocalsToSSA(function, module);
+    PromoteLocalsToSSA(function, module, GetParam());
 
     // The local is never stored, so the join reads undef from every predecessor.
     const TInstr* ret = nullptr;
@@ -741,13 +939,13 @@ TEST(CfgTest, PromoteLocalsToSSAUnreachableSinglePredecessorCycles) {
     EXPECT_EQ(module.Types.GetKind(ret->Operands[0].Imm.TypeId), EKind::Undef);
 }
 
-TEST(CfgTest, PromoteLocalsToSSAManyTrivialPhisScaleLinearly) {
+TEST_P(PromoteLocalsToSSATest, ManyTrivialPhisScaleLinearly) {
     const int locals = 16;
     auto promote = [&](int diamonds) {
         TLocalsFunction f(locals, 1);
         EmitDiamonds(f, locals, diamonds);
         const auto start = std::chrono::steady_clock::now();
-        PromoteLocalsToSSA(f.Module.Functions.front(), f.Module);
+        PromoteLocalsToSSA(f.Module.Functions.front(), f.Module, GetParam());
         return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     };
     // Removing a trivial phi used to rescan the whole function: 4x the diamonds took 16x the time.
@@ -763,7 +961,7 @@ TEST(CfgTest, PromoteLocalsToSSAManyTrivialPhisScaleLinearly) {
     TLocalsFunction f(locals, 1);
     EmitDiamonds(f, locals, diamonds);
     auto& function = f.Module.Functions.front();
-    NPasses::Pipeline(function, f.Module);
+    NPasses::Pipeline(function, f.Module, GetParam());
     ExpectDefinedTmps(function);
     for (const auto& block : function.Blocks) {
         for (const auto& instr : block.Instrs) {
@@ -776,6 +974,76 @@ TEST(CfgTest, PromoteLocalsToSSAManyTrivialPhisScaleLinearly) {
     TInterpreter interpreter(f.Module, compiler, out, in);
     for (int64_t arg : {0, 5, 100}) {
         EXPECT_EQ(interpreter.EvalRaw(function, {arg}, {}), DiamondsResult(locals, diamonds, arg));
+    }
+}
+
+TEST(CfgTest, PromoteLocalsToSSALoopInvariantLocalsScaleLinearly) {
+    auto promote = [&](int summands) {
+        TLocalsFunction f(3 + summands, 1);
+        EmitLoopOverLocals(f, summands);
+        const auto start = std::chrono::steady_clock::now();
+        PromoteLocalsToSSA(f.Module.Functions.front(), f.Module, ESsaConstruction::Cytron);
+        return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    };
+    // Braun's look-ups walk from a load back to its store, locals x blocks: 4x the summands take 16x the time.
+    double small = 1e9;
+    double large = 1e9;
+    for (int run = 0; run < 3; ++run) {
+        small = std::min(small, promote(1000));
+        large = std::min(large, promote(4000));
+    }
+    EXPECT_LT(large, 8 * small);
+
+    const int summands = 300;
+    TLocalsFunction f(3 + summands, 1);
+    EmitLoopOverLocals(f, summands);
+    auto& function = f.Module.Functions.front();
+    NPasses::Pipeline(function, f.Module);
+    ExpectDefinedTmps(function);
+    for (const auto& block : function.Blocks) {
+        for (const auto& instr : block.Instrs) {
+            EXPECT_FALSE(instr.Op == "stre"_op || (instr.Op == "load"_op && instr.Operands[0].Local.Idx != 0));
+        }
+    }
+    TVMCompiler compiler(f.Module);
+    std::ostringstream out;
+    std::istringstream in;
+    TInterpreter interpreter(f.Module, compiler, out, in);
+    for (int64_t arg : {0, 5, -7}) {
+        EXPECT_EQ(interpreter.EvalRaw(function, {arg}, {}), 3 * (summands * arg + summands * (summands - 1) / 2));
+    }
+}
+
+TEST(CfgTest, PromoteLocalsToSSABuildersAgree) {
+    // Each emitter builds the same function twice, once for each builder. A local read before any
+    // store is undefined: Braun's builder makes it a typed imm 0 when the read crosses a join,
+    // Cytron's keeps the untyped undef, so `sameUndef` compares every imm 0 as undef.
+    auto check = [](const std::string& name, const std::function<void(TLocalsFunction&)>& emit, int locals, bool sameUndef) {
+        TLocalsFunction braun(locals, 1);
+        TLocalsFunction cytron(locals, 1);
+        emit(braun);
+        emit(cytron);
+        PromoteLocalsToSSA(braun.Module.Functions.front(), braun.Module, ESsaConstruction::Braun);
+        PromoteLocalsToSSA(cytron.Module.Functions.front(), cytron.Module, ESsaConstruction::Cytron);
+        auto expected = NormalizedIR(braun.Module.Functions.front());
+        auto got = NormalizedIR(cytron.Module.Functions.front());
+        ASSERT_EQ(expected.size(), got.size()) << name;
+        const std::regex zero("imm 0:[0-9]+");
+        for (size_t i = 0; i < expected.size(); ++i) {
+            if (sameUndef) {
+                expected[i] = std::regex_replace(expected[i], zero, "undef");
+                got[i] = std::regex_replace(got[i], zero, "undef");
+            }
+            ASSERT_EQ(expected[i], got[i]) << name << ", line " << i;
+        }
+    };
+    check("loop over locals", [](TLocalsFunction& f) { EmitLoopOverLocals(f, 50); }, 53, false);
+    check("diamonds", [](TLocalsFunction& f) { EmitDiamonds(f, 16, 200); }, 16, false);
+    for (uint32_t seed = 0; seed < 500; ++seed) {
+        const bool initialize = seed < 250;
+        check("seed " + std::to_string(seed), [seed, initialize](TLocalsFunction& f) {
+            TRandomFunction random(f, seed, 6, initialize);
+        }, 6, !initialize);
     }
 }
 
