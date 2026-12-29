@@ -1,3 +1,37 @@
+# The LLVM-free part: syntax trees, types, the core and json readers, the core printer.
+# Keep it free of LLVM, the runner and the semantic passes; test_parser_lib links only this.
+add_library(qumir_parser
+    parser/ast.h
+    parser/ast.cpp
+    parser/lexer_base.h
+    parser/lexer_base.cpp
+    parser/json/lexer.h
+    parser/json/lexer.cpp
+    parser/json/node.h
+    parser/json/node.cpp
+    parser/json/parser.h
+    parser/json/parser.cpp
+    parser/core/lexer.h
+    parser/core/lexer.cpp
+    parser/core/parser.h
+    parser/core/parser.cpp
+    parser/core/printer.h
+    parser/core/printer.cpp
+    parser/operator.h
+    parser/operator.cpp
+    parser/type.h
+    parser/type.cpp
+    error.h
+    error.cpp
+    location.h
+    optional.h
+    parser/type_factory.h
+    parser/pragma.h
+    ptr.h
+)
+target_include_directories(qumir_parser PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_compile_features(qumir_parser PUBLIC cxx_std_23)
+
 add_library(qumir
     modules/system/system.h
     modules/system/system.cpp
@@ -17,30 +51,10 @@ add_library(qumir
     modules/painter/painter.cpp
     modules/module.h
     modules/module.cpp
-    parser/ast.h
-    parser/ast.cpp
     parser/lexer.h
     parser/lexer.cpp
-    parser/lexer_base.h
-    parser/lexer_base.cpp
-    parser/json/lexer.h
-    parser/json/lexer.cpp
-    parser/json/node.h
-    parser/json/node.cpp
-    parser/json/parser.h
-    parser/json/parser.cpp
-    parser/core/lexer.h
-    parser/core/lexer.cpp
-    parser/core/parser.h
-    parser/core/parser.cpp
-    parser/core/printer.h
-    parser/core/printer.cpp
-    parser/operator.h
-    parser/operator.cpp
     parser/parser.h
     parser/parser.cpp
-    parser/type.h
-    parser/type.cpp
     frontend/source_module.h
     frontend/source_module_loader.h
     frontend/source_module_loader.cpp
@@ -109,15 +123,11 @@ add_library(qumir
     semantics/type_annotation/coercions.cpp
     semantics/type_annotation/type_annotation.h
     semantics/type_annotation/type_annotation.cpp
-    error.h
-    error.cpp
-    location.h
-    optional.h
     future.h
 )
 target_include_directories(qumir PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
 target_compile_features(qumir PUBLIC cxx_std_23)
-target_link_libraries(qumir PUBLIC ${CMAKE_DL_LIBS})
+target_link_libraries(qumir PUBLIC qumir_parser ${CMAKE_DL_LIBS})
 add_subdirectory(runtime)
 add_subdirectory(codegen/llvm)
 if(QUMIR_ENABLE_TPDE)
