@@ -22,7 +22,7 @@ macro(ut name source)
 endmacro()
 
 ut(test_lexer test_lexer.cpp)
-# Links only qumir_parser: breaks if the parser library starts to need LLVM.
+# Not the ut macro: this test must link qumir_parser alone, so it breaks if the library needs LLVM.
 add_executable(test_parser_lib test_parser_lib.cpp)
 target_link_libraries(test_parser_lib qumir_parser ${GTEST_LIBRARIES})
 target_include_directories(test_parser_lib PRIVATE ${GTEST_INCLUDE_DIRS})
