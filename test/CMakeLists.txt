@@ -22,6 +22,12 @@ macro(ut name source)
 endmacro()
 
 ut(test_lexer test_lexer.cpp)
+# Not the ut macro: this test must link qumir_parser alone, so it breaks if the library needs LLVM.
+add_executable(test_parser_lib test_parser_lib.cpp)
+target_link_libraries(test_parser_lib qumir_parser ${GTEST_LIBRARIES})
+target_include_directories(test_parser_lib PRIVATE ${GTEST_INCLUDE_DIRS})
+target_link_directories(test_parser_lib PRIVATE ${GTEST_LIBRARY_DIRS})
+add_test(NAME test_parser_lib COMMAND test_parser_lib --gtest_output=xml:test_parser_lib.xml)
 ut(test_ast_clone test_ast_clone.cpp)
 ut(test_type_factory test_type_factory.cpp)
 ut(test_core_lexer test_core_lexer.cpp)
