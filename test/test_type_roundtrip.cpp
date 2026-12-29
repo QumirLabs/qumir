@@ -38,6 +38,9 @@ TEST(TypeRoundTrip, Scalars) {
     auto& types = NTest::TestTypes();
     EXPECT_EQ(RoundTrip(types.MakeInteger(TIntegerType::I64)), "i64");
     EXPECT_EQ(RoundTrip(types.MakeFloat(TFloatType::F64)), "f64");
+    RoundTrip(types.MakeFloat(TFloatType::F32));
+    RoundTrip(types.MakeInteger(TIntegerType::I16));
+    RoundTrip(types.MakeInteger(TIntegerType::U8));
     RoundTrip(types.Make<TBoolType>());
     RoundTrip(types.Make<TStringType>());
     RoundTrip(types.Make<TSymbolType>());
@@ -91,6 +94,20 @@ TEST(TypeRoundTrip, StructFieldNames) {
         RoundTrip(types.MakeStruct({{name, i64}}));
         RoundTrip(types.MakeStruct({{"first", str}, {name, i64}, {name + "_2", str}}));
     }
+}
+
+TEST(TypeRoundTrip, NullableDecimalWrapper) {
+    auto& types = NTest::TestTypes();
+    auto decimal = types.MakeNamed("DECIMAL", nullptr, {TGenericArg::ValueArg("38"), TGenericArg::ValueArg("2")});
+    auto nullable = types.MakeNamed("Nullable", nullptr, {TGenericArg::TypeArg(decimal)});
+    EXPECT_EQ(RoundTrip(nullable), "<named Nullable [<named DECIMAL [38 2]>]>");
+    RoundTrip(types.MakeStruct({{"n", types.MakeInteger(TIntegerType::I64)}, {"sum(x)", nullable}}));
+}
+
+TEST(TypeRoundTrip, EmptyFieldNameHasNoTextualForm) {
+    auto& types = NTest::TestTypes();
+    auto type = types.MakeStruct({{"", types.MakeInteger(TIntegerType::I64)}});
+    EXPECT_THROW(NCore::PrintType(type), std::invalid_argument);
 }
 
 TEST(TypeRoundTrip, NestedComposites) {
