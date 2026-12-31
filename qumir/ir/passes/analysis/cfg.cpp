@@ -103,8 +103,8 @@ std::vector<TLabel> ComputeRPO(TFunction& function) {
 }
 
 std::vector<int> ComputeIdom(const TFunction& function, const std::vector<TLabel>& rpo) {
-    // Cooper, Harvey, Kennedy, "A Simple, Fast Dominance Algorithm", Software: Practice
-    // and Experience, 2001 (iterative intersection over the reverse postorder).
+    // Cooper, Harvey, Kennedy, "A Simple, Fast Dominance Algorithm",
+    // Rice University TR-06-33870, 2001 (iterative intersection over the reverse postorder).
     const int n = function.Blocks.size();
     std::vector<int> rpoIndex(n, -1);
     std::vector<int> order;

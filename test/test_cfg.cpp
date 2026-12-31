@@ -189,7 +189,7 @@ int64_t DiamondsResult(int locals, int diamonds, int64_t arg) {
     return sum;
 }
 
-// A function whose block i jumps to succ[i]: none returns, one jumps, two branch.
+// Builds a function from successor lists: empty succ is ret, one entry is jmp, two entries is cmp.
 NIR::TModule BuildGraph(const std::vector<std::vector<int>>& succ) {
     TLocalsFunction f(0);
     std::vector<TLabel> labels{TLabel{0}};
