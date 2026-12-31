@@ -102,6 +102,58 @@ std::vector<TLabel> ComputeRPO(TFunction& function) {
     return rpo;
 }
 
+std::vector<int> ComputeIdom(const TFunction& function, const std::vector<TLabel>& rpo) {
+    // Cooper, Harvey, Kennedy, "A Simple, Fast Dominance Algorithm", Software: Practice
+    // and Experience, 2001 (iterative intersection over the reverse postorder).
+    const int n = function.Blocks.size();
+    std::vector<int> rpoIndex(n, -1);
+    std::vector<int> order;
+    order.reserve(rpo.size());
+    for (auto label : rpo) {
+        const int block = function.GetBlockIdx(label);
+        rpoIndex[block] = order.size();
+        order.push_back(block);
+    }
+
+    std::vector<int> idom(n, -1);
+    if (order.empty()) {
+        return idom;
+    }
+    const int entry = order.front();
+    idom[entry] = entry;
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (size_t i = 1; i < order.size(); ++i) {
+            const int block = order[i];
+            int best = -1;
+            for (auto label : function.Blocks[block].Pred) {
+                int pred = function.GetBlockIdx(label);
+                if (rpoIndex[pred] < 0 || idom[pred] < 0) {
+                    continue;
+                }
+                if (best < 0) {
+                    best = pred;
+                    continue;
+                }
+                while (pred != best) {
+                    while (rpoIndex[pred] > rpoIndex[best]) {
+                        pred = idom[pred];
+                    }
+                    while (rpoIndex[best] > rpoIndex[pred]) {
+                        best = idom[best];
+                    }
+                }
+            }
+            if (idom[block] != best) {
+                idom[block] = best;
+                changed = true;
+            }
+        }
+    }
+    idom[entry] = -1;
+    return idom;
+}
+
 } // namespace NPasses
 } // namespace NIR
 } // namespace NQumir

@@ -14,7 +14,9 @@
 
 #include <algorithm>
 #include <chrono>
+#include <iterator>
 #include <memory>
+#include <random>
 #include <set>
 #include <sstream>
 
@@ -185,6 +187,94 @@ int64_t DiamondsResult(int locals, int diamonds, int64_t arg) {
         sum += values[i];
     }
     return sum;
+}
+
+// A function whose block i jumps to succ[i]: none returns, one jumps, two branch.
+NIR::TModule BuildGraph(const std::vector<std::vector<int>>& succ) {
+    TLocalsFunction f(0);
+    std::vector<TLabel> labels{TLabel{0}};
+    for (size_t i = 1; i < succ.size(); ++i) {
+        labels.push_back(f.Builder.NewLabel());
+    }
+    for (size_t i = 0; i < succ.size(); ++i) {
+        if (i > 0) {
+            f.Begin(labels[i]);
+        }
+        if (succ[i].empty()) {
+            f.Builder.Emit0("ret"_op, {f.Imm(0)});
+        } else if (succ[i].size() == 1) {
+            f.Jmp(labels[succ[i][0]]);
+        } else {
+            f.Cmp(f.Imm(0), labels[succ[i][0]], labels[succ[i][1]]);
+        }
+    }
+    BuildCfg(f.Module.Functions.front());
+    return std::move(f.Module);
+}
+
+std::vector<int> IdomOf(NIR::TModule& module) {
+    auto& function = module.Functions.front();
+    return ComputeIdom(function, ComputeRPO(function));
+}
+
+// Textbook set-based dataflow: dom(b) = {b} + intersection of dom(pred) over reachable preds.
+std::vector<int> NaiveIdom(const std::vector<std::vector<int>>& succ) {
+    const int n = succ.size();
+    std::vector<bool> reach(n);
+    std::vector<int> stack{0};
+    reach[0] = true;
+    while (!stack.empty()) {
+        int b = stack.back();
+        stack.pop_back();
+        for (int s : succ[b]) {
+            if (!reach[s]) {
+                reach[s] = true;
+                stack.push_back(s);
+            }
+        }
+    }
+    std::vector<std::set<int>> dom(n);
+    for (int b = 0; b < n; ++b) {
+        for (int d = 0; d < n && reach[b]; ++d) {
+            dom[b].insert(d);
+        }
+    }
+    dom[0] = {0};
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (int b = 1; b < n; ++b) {
+            if (!reach[b]) {
+                continue;
+            }
+            std::set<int> next;
+            for (int d = 0; d < n; ++d) {
+                next.insert(d);
+            }
+            for (int p = 0; p < n; ++p) {
+                if (reach[p] && std::find(succ[p].begin(), succ[p].end(), b) != succ[p].end()) {
+                    std::set<int> both;
+                    std::set_intersection(next.begin(), next.end(), dom[p].begin(), dom[p].end(),
+                        std::inserter(both, both.begin()));
+                    next = both;
+                }
+            }
+            next.insert(b);
+            if (next != dom[b]) {
+                dom[b] = next;
+                changed = true;
+            }
+        }
+    }
+    // The idom is the strict dominator that every other strict dominator dominates.
+    std::vector<int> idom(n, -1);
+    for (int b = 1; b < n; ++b) {
+        for (int d : dom[b]) {
+            if (d != b && dom[b].size() == dom[d].size() + 1) {
+                idom[b] = d;
+            }
+        }
+    }
+    return idom;
 }
 
 } // namespace
@@ -776,6 +866,44 @@ TEST(CfgTest, PromoteLocalsToSSAManyTrivialPhisScaleLinearly) {
     TInterpreter interpreter(f.Module, compiler, out, in);
     for (int64_t arg : {0, 5, 100}) {
         EXPECT_EQ(interpreter.EvalRaw(function, {arg}, {}), DiamondsResult(locals, diamonds, arg));
+    }
+}
+
+TEST(CfgTest, IdomFixedShapes) {
+    using TIdom = std::vector<int>;
+    // straight line
+    auto line = BuildGraph({{1}, {2}, {}});
+    EXPECT_EQ(IdomOf(line), (TIdom{-1, 0, 1}));
+    // diamond
+    auto diamond = BuildGraph({{1, 2}, {3}, {3}, {}});
+    EXPECT_EQ(IdomOf(diamond), (TIdom{-1, 0, 0, 0}));
+    // loop: 0 -> 1 -> (2 -> 1 | 3)
+    auto loop = BuildGraph({{1}, {2, 3}, {1}, {}});
+    EXPECT_EQ(IdomOf(loop), (TIdom{-1, 0, 1, 1}));
+    // nested loops with a break (3 -> 6) and a continue (4 -> 1) style edge
+    auto nested = BuildGraph({{1}, {2, 6}, {3}, {4, 6}, {5, 1}, {3}, {}});
+    EXPECT_EQ(IdomOf(nested), (TIdom{-1, 0, 1, 2, 3, 4, 1}));
+    // irreducible: two entries (1 and 2) into the cycle 1 <-> 2
+    auto irreducible = BuildGraph({{1, 2}, {2, 3}, {1, 3}, {}});
+    EXPECT_EQ(IdomOf(irreducible), (TIdom{-1, 0, 0, 0}));
+    // unreachable blocks, including a cycle that jumps into the reachable part
+    auto unreachable = BuildGraph({{1}, {}, {3}, {2, 1}});
+    EXPECT_EQ(IdomOf(unreachable), (TIdom{-1, 0, -1, -1}));
+}
+
+TEST(CfgTest, IdomMatchesDataflowOnRandomGraphs) {
+    std::mt19937 rng(12345);
+    for (int round = 0; round < 300; ++round) {
+        const int n = 1 + rng() % 12;
+        std::vector<std::vector<int>> succ(n);
+        for (auto& out : succ) {
+            const int degree = rng() % 3;
+            for (int k = 0; k < degree; ++k) {
+                out.push_back(rng() % n);
+            }
+        }
+        auto module = BuildGraph(succ);
+        EXPECT_EQ(IdomOf(module), NaiveIdom(succ)) << "round " << round;
     }
 }
 
