@@ -3,6 +3,7 @@
 
 #include <llvm/Config/llvm-config.h>
 #include <llvm/IR/Module.h>
+#include <llvm/ExecutionEngine/Orc/CompileUtils.h>
 #include <llvm/ExecutionEngine/Orc/LLJIT.h>
 #include <llvm/ExecutionEngine/Orc/ObjectFileInterface.h>
 #include <llvm/ExecutionEngine/Orc/ObjectLinkingLayer.h>
@@ -12,6 +13,8 @@
 #include <llvm/Support/Error.h>
 #include <llvm/Support/Casting.h>
 #include <llvm/Support/MemoryBuffer.h>
+#include <llvm/Support/SmallVectorMemoryBuffer.h>
+#include <llvm/Target/TargetMachine.h>
 #if defined(__linux__)
 #include <llvm/ExecutionEngine/Orc/Debugging/PerfSupportPlugin.h>
 #if LLVM_VERSION_MAJOR >= 21
@@ -171,6 +174,32 @@ void SetObjectLinkingLayerCreator(llvm::orc::LLJITBuilder& builder) {
 #endif
 }
 
+#if LLVM_VERSION_MAJOR == 22
+// llvm::orc::SimpleCompiler, the default of LLJIT, with TMachineCodePasses.
+class TModuleCompiler : public llvm::orc::IRCompileLayer::IRCompiler {
+public:
+    explicit TModuleCompiler(std::unique_ptr<llvm::TargetMachine> machine)
+        : IRCompiler(llvm::orc::irManglingOptionsFromTargetOptions(machine->Options))
+        , Machine_(std::move(machine))
+    {}
+
+    llvm::Expected<std::unique_ptr<llvm::MemoryBuffer>> operator()(llvm::Module& module) override {
+        llvm::SmallVector<char, 0> object;
+        llvm::raw_svector_ostream os(object);
+        TMachineCodePasses passes;
+        if (Machine_->addPassesToEmitFile(passes, os, nullptr, llvm::CodeGenFileType::ObjectFile)) {
+            return llvm::createStringError("TargetMachine can't emit object code");
+        }
+        passes.run(module);
+        return std::make_unique<llvm::SmallVectorMemoryBuffer>(
+            std::move(object), module.getModuleIdentifier(), /*RequiresNullTerminator=*/false);
+    }
+
+private:
+    std::unique_ptr<llvm::TargetMachine> Machine_;
+};
+#endif
+
 std::unique_ptr<llvm::orc::LLJIT> CreateOrcJit(
     bool nativeCode,
     bool enablePerf,
@@ -190,6 +219,18 @@ std::unique_ptr<llvm::orc::LLJIT> CreateOrcJit(
     llvm::orc::LLJITBuilder builder;
     builder.setJITTargetMachineBuilder(std::move(jtmb));
     SetObjectLinkingLayerCreator(builder);
+#if LLVM_VERSION_MAJOR == 22
+    builder.setCompileFunctionCreator(
+        [](llvm::orc::JITTargetMachineBuilder jtmb)
+            -> llvm::Expected<std::unique_ptr<llvm::orc::IRCompileLayer::IRCompiler>>
+        {
+            auto machine = jtmb.createTargetMachine();
+            if (!machine) {
+                return machine.takeError();
+            }
+            return std::make_unique<TModuleCompiler>(std::move(*machine));
+        });
+#endif
     auto jit = TakeExpected(builder.create(), error);
     if (!jit) {
         return nullptr;
