@@ -900,6 +900,38 @@ TEST(CoreSizeOf, ConstFoldsAtO1) {
     EXPECT_EQ(ir.find("* tmp"), std::string::npos) << ir;
 }
 
+#ifdef QUMIR_ENABLE_TPDE
+// TPDE has no inliner of its own: at -O3 it compiles the bodies the IR pass copied.
+TEST(CoreInline, TpdeRunsInlinedCalls) {
+    const std::string program = R"((block
+      (type Pair <struct (A i64) (B i64)>)
+      (fun <main> ()
+        (block
+          (var s = 0)
+          (var i = 0)
+          (while (< i 6)
+            (block
+              (var p = (call swap (call make i (call clamp i 1 4))))
+              (= s (+ (* s 10) (- (field p A) (field p B))))
+              (= i (+ i 1))))
+          (output s "\n")))
+      (fun clamp ((var x i64) (var lo i64) (var hi i64)) -> i64 (attrs inline)
+        (block
+          (if (< x lo)
+            (return lo))
+          (if (> x hi)
+            (return hi))
+          (return x)))
+      (fun make ((var a i64) (var b i64)) -> <named Pair> (attrs inline)
+        (block (return (: (struct ((A a) (B b))) <named Pair>))))
+      (fun swap ((var p <named Pair>)) -> <named Pair> (attrs inline)
+        (block (return (: (struct ((A (field p B)) (B (field p A)))) <named Pair>))))))";
+    const auto plain = RunExec(program, {}, true, EExecBackend::TPDE, 0);
+    EXPECT_EQ(plain.second, "99999\n");
+    EXPECT_EQ(RunExec(program, {}, true, EExecBackend::TPDE, 3), plain);
+}
+#endif
+
 int main(int argc, char** argv) {
     if (argc > 1) {
         RootDir = argv[1];

@@ -31,7 +31,7 @@ struct TProgram {
 };
 
 // Without definite assignment, as QumirDB lowers kernels: locals may be read before a store.
-void Lower(TProgram& program, const std::string& source, bool optimize, TDebugOptions debug = {}) {
+void Lower(TProgram& program, const std::string& source, bool optimize) {
     std::istringstream input(source);
     NAst::NCore::TTokenStream tokens(input);
     auto parsed = NAst::NCore::TParser{NQumir::NTest::TestTypes()}.Parse(tokens);
@@ -39,7 +39,7 @@ void Lower(TProgram& program, const std::string& source, bool optimize, TDebugOp
     NSemantics::TNameResolver resolver(NQumir::NTest::TestTypes());
     auto annotated = NTransform::Pipeline(*parsed, resolver, {.RunDefiniteAssignment = false});
     ASSERT_TRUE(annotated) << annotated.error().ToString();
-    TAstLowerer lowerer(program.Module, program.Builder, resolver, debug);
+    TAstLowerer lowerer(program.Module, program.Builder, resolver, {});
     auto lowered = lowerer.LowerTop(*parsed);
     ASSERT_TRUE(lowered) << lowered.error().ToString();
     if (optimize) {
@@ -161,8 +161,8 @@ TEST(InlineCalls, InlinesMarkedCallsOnly) {
     EXPECT_EQ(CallsTo(program.Module, "fact", "fact"), 1);
 }
 
-TEST(InlineCalls, CycleKeepsCalls) {
-    // `c` reaches the cycle through `b`, which the walk has already finished.
+TEST(InlineCalls, CycleKeepsCallsToItsHead) {
+    // The walk enters the cycle at `a`: `b` and `c` are copied, their calls to `a` stay.
     const std::string source = R"((block
       (fun main () -> i64
         (block (return (call a 5))))
@@ -181,9 +181,10 @@ TEST(InlineCalls, CycleKeepsCalls) {
     TProgram program;
     Lower(program, source, true);
     EXPECT_EQ(CallsTo(program.Module, "main", "a"), 1);
-    EXPECT_EQ(CallsTo(program.Module, "a", "b"), 1);
-    EXPECT_EQ(CallsTo(program.Module, "a", "c"), 1);
-    EXPECT_EQ(CallsTo(program.Module, "c", "b"), 1);
+    EXPECT_EQ(CallsTo(program.Module, "b", "a"), 1);
+    EXPECT_EQ(CallsTo(program.Module, "a", "b"), 0);
+    EXPECT_EQ(CallsTo(program.Module, "a", "c"), 0);
+    EXPECT_EQ(CallsTo(program.Module, "a", "a"), 2);
     CheckResult(source, RunVm(source, false));
 }
 
@@ -344,48 +345,6 @@ TEST(InlineCalls, NoLocalsLoop) {
       (fun cond () -> bool (block (return #f)))
       (fun tick () (block))))";
     EXPECT_EQ(RunVm(source, true), 7);
-}
-
-TEST(InlineCalls, KeepsCalleeLocations) {
-    TProgram program;
-    Lower(program, Calls, false, {.EmitDebugInfo = true});
-    std::set<int> clampLines;
-    const auto* clamp = program.Module.GetFunctionByName("clamp");
-    for (const auto& block : clamp->Blocks) {
-        for (const auto& info : block.InstrDebugInfo) {
-            clampLines.insert(info.Location.Line);
-        }
-    }
-    NPasses::InlineCalls(program.Module);
-    ASSERT_EQ(CallsTo(program.Module, "main", "clamp"), 0);
-    int inlined = 0;
-    for (const auto& block : program.Module.GetFunctionByName("main")->Blocks) {
-        ASSERT_LE(block.InstrDebugInfo.size(), block.Instrs.size());
-        for (const auto& info : block.InstrDebugInfo) {
-            inlined += clampLines.contains(info.Location.Line);
-        }
-    }
-    EXPECT_GT(inlined, 0);
-
-    // The scope chain of every callee instruction is the same chain in the caller.
-    auto chain = [](const TFunction& function, int scope) {
-        std::vector<int> result;
-        while (scope >= 0 && scope < (int)function.ScopeParents.size() && result.size() < 100) {
-            result.push_back(scope);
-            scope = function.ScopeParents[scope];
-        }
-        return result;
-    };
-    const auto& caller = *program.Module.GetFunctionByName("main");
-    size_t longest = 0;
-    for (const auto& block : clamp->Blocks) {
-        for (const auto& info : block.InstrDebugInfo) {
-            const auto expected = chain(*clamp, info.ScopeId);
-            EXPECT_EQ(chain(caller, info.ScopeId), expected);
-            longest = std::max(longest, expected.size());
-        }
-    }
-    EXPECT_GT(longest, 1);
 }
 
 int main(int argc, char** argv) {

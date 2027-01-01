@@ -454,7 +454,7 @@ int Generate(const std::string& inputFile, const std::string& outputFile, bool c
     // coro-split requires at least O1; bump automatically when coroutines are present
     const int effectiveOptLevel = (hasCoroutines && optLevel == 0) ? 1 : optLevel;
 
-    if (effectiveOptLevel > 0 && !debugOptions.EmitDebugPoints) {
+    if (effectiveOptLevel > 0 && !debugOptions.CollectMetadata()) {
         frontend.Optimize();
     }
 
