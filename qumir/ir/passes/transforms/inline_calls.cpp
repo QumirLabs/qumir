@@ -1,10 +1,7 @@
 #include "inline_calls.h"
 
-#include <qumir/ir/passes/analysis/cfg.h>
-
 #include <algorithm>
-#include <iterator>
-#include <optional>
+#include <cassert>
 #include <vector>
 
 namespace NQumir {
@@ -18,155 +15,76 @@ namespace {
 // Nested inline functions multiply their size; a larger body stays a call.
 constexpr size_t MaxInlineInstructions = 1000;
 
-TInstrDebugInfo DebugInfoAt(const TBlock& block, size_t index) {
-    if (index < block.InstrDebugInfo.size()) {
-        return block.InstrDebugInfo[index];
+// A call frame starts zeroed, so an inlined entry zeroes the locals that the body may read
+// before it stores them. Safe without it: a local stored earlier in the same block or in
+// the entry block, and the result, which every jump to the exit block has stored.
+std::vector<bool> LocalsToZero(const TFunction& function) {
+    // The block of the last store seen; 0, the entry, dominates the rest.
+    std::vector<int> storedIn(function.LocalTypes.size(), -1);
+    for (auto arg : function.ArgLocals) {
+        storedIn[arg.Idx] = 0;
     }
-    return {};
-}
-
-// A call frame starts zeroed, so a local that some path reads (or takes the
-// address of) before storing it must be zeroed on every inlined entry.
-std::vector<bool> LocalsReadBeforeStore(TFunction& function) {
-    BuildCfg(function);
-    const size_t localCount = function.LocalTypes.size();
-    auto isStore = [](const TInstr& instr) {
-        return instr.Op == "stre"_op && instr.Operands[0].Type == TOperand::EType::Local;
-    };
-
-    // Locals stored on every path to the start of a block. Blocks outside the
-    // RPO are unreachable. Unvisited blocks start with every local stored.
-    const auto rpo = ComputeRPO(function);
-    std::vector<std::vector<bool>> storedAtStart(function.Blocks.size(), std::vector<bool>(localCount, true));
-    std::vector<bool> entry(localCount, false);
-    for (const auto& arg : function.ArgLocals) {
-        entry[arg.Idx] = true;
-    }
-    storedAtStart[function.GetBlockIdx(rpo.front())] = std::move(entry);
-    for (bool changed = true; changed;) {
-        changed = false;
-        for (auto label : rpo) {
-            const size_t blockIndex = function.GetBlockIdx(label);
-            auto stored = storedAtStart[blockIndex];
-            for (const auto& instr : function.Blocks[blockIndex].Instrs) {
-                if (isStore(instr)) {
-                    stored[instr.Operands[0].Local.Idx] = true;
-                }
-            }
-            for (auto succ : function.Blocks[blockIndex].Succ) {
-                auto& next = storedAtStart[function.GetBlockIdx(succ)];
-                for (size_t local = 0; local < localCount; ++local) {
-                    if (next[local] && !stored[local]) {
-                        next[local] = false;
-                        changed = true;
-                    }
-                }
-            }
-        }
-    }
-
-    std::vector<bool> result(localCount, false);
-    for (auto label : rpo) {
-        const size_t blockIndex = function.GetBlockIdx(label);
-        auto stored = storedAtStart[blockIndex];
-        for (const auto& instr : function.Blocks[blockIndex].Instrs) {
+    std::vector<bool> result(function.LocalTypes.size(), false);
+    for (int block = 0; block + 1 < (int)function.Blocks.size(); ++block) {
+        for (const auto& instr : function.Blocks[block].Instrs) {
             for (int i = 0; i < instr.OperandCount; ++i) {
-                const auto& operand = instr.Operands[i];
-                const bool storedHere = i == 0 && isStore(instr);
-                if (operand.Type == TOperand::EType::Local && !storedHere && !stored[operand.Local.Idx]) {
-                    result[operand.Local.Idx] = true;
+                if (instr.Operands[i].Type != TOperand::EType::Local) {
+                    continue;
                 }
-            }
-            if (isStore(instr)) {
-                stored[instr.Operands[0].Local.Idx] = true;
+                auto& stored = storedIn[instr.Operands[i].Local.Idx];
+                if (i == 0 && instr.Op == "stre"_op) {
+                    stored = stored == 0 ? 0 : block;
+                } else if (stored != 0 && stored != block) {
+                    result[instr.Operands[i].Local.Idx] = true;
+                }
             }
         }
     }
     return result;
 }
 
+// Relies on the shape the frontend lowers a function to (LowerFunDecl): the entry block is
+// label 0, has no phis and is no jump target; the last block is the exit with the only `ret`.
 class TInliner {
 public:
     explicit TInliner(TModule& module)
         : Module_(module)
-        , Order_(module.Functions.size(), -1)
-        , Low_(module.Functions.size(), -1)
-        , OnStack_(module.Functions.size(), false)
-        , Recursive_(module.Functions.size(), false)
-        , Inlinable_(module.Functions.size(), false)
-        , ZeroedLocals_(module.Functions.size())
+        , State_(module.Functions.size(), EState::New)
+        , ToZero_(module.Functions.size())
     {}
 
     void Run() {
-        for (int index = 0; index < (int)Module_.Functions.size(); ++index) {
-            if (Order_[index] < 0) {
+        for (size_t index = 0; index < Module_.Functions.size(); ++index) {
+            if (State_[index] == EState::New) {
                 Visit(index);
             }
         }
     }
 
 private:
-    std::optional<int> CalleeIndex(const TInstr& instr) const {
-        if (instr.Op != "call"_op || instr.Operands[0].Type != TOperand::EType::Imm) {
-            return std::nullopt;
-        }
-        auto it = Module_.SymIdToFuncIdx.find(instr.Operands[0].Imm.Value);
-        if (it == Module_.SymIdToFuncIdx.end()) {
-            return std::nullopt;
-        }
-        return it->second;
-    }
+    // Open and Recursive functions are on the walk's stack.
+    enum class EState : uint8_t { New, Open, Recursive, Closed, Inlinable };
 
-    // Tarjan's walk over the call graph: callees are finished first, so the body
-    // copied into a caller is final, and a function on a cycle is known as one
-    // before it finishes.
-    void Visit(int index) {
-        Order_[index] = Low_[index] = NextOrder_++;
-        Stack_.push_back(index);
-        OnStack_[index] = true;
-        for (const auto& block : Module_.Functions[index].Blocks) {
-            for (const auto& instr : block.Instrs) {
-                const auto callee = CalleeIndex(instr);
-                if (!callee) {
-                    continue;
-                }
-                if (Order_[*callee] < 0) {
-                    Visit(*callee);
-                    Low_[index] = std::min(Low_[index], Low_[*callee]);
-                } else if (OnStack_[*callee]) {
-                    // The stack from the callee up is one cycle: these functions keep their calls.
-                    Low_[index] = std::min(Low_[index], Order_[*callee]);
-                    auto it = std::find(Stack_.begin(), Stack_.end(), *callee);
-                    for (; it != Stack_.end(); ++it) {
-                        Recursive_[*it] = true;
-                    }
-                }
-            }
+    // Depth-first over the call graph: a callee is final before it is copied. A function
+    // called while on the stack closes a cycle and stays a call.
+    void Visit(size_t index) {
+        auto& function = Module_.Functions[index];
+        State_[index] = EState::Open;
+        if (function.Inline) {
+            // Before the copies come: each of them zeroes its own locals.
+            ToZero_[index] = LocalsToZero(function);
         }
-        InlineInto(Module_.Functions[index]);
-        Inlinable_[index] = !Recursive_[index] && IsInlinable(Module_.Functions[index]);
-        if (Inlinable_[index]) {
-            ZeroedLocals_[index] = LocalsReadBeforeStore(Module_.Functions[index]);
+        if (!function.IsCoroutine) {
+            InlineInto(function);
         }
-        if (Low_[index] == Order_[index]) {
-            int top = -1;
-            while (top != index) {
-                top = Stack_.back();
-                Stack_.pop_back();
-                OnStack_[top] = false;
-            }
-        }
+        State_[index] = State_[index] == EState::Open && IsInlinable(function) ? EState::Inlinable : EState::Closed;
     }
 
     bool IsInlinable(const TFunction& function) const {
-        if (!function.Inline || function.IsCoroutine || function.Blocks.empty()) {
+        if (!function.Inline || function.IsCoroutine) {
             return false;
         }
-        // The head becomes a new predecessor of the copied entry, which its phis would not name.
-        const auto& entry = function.Blocks[0];
-        if (entry.Label.Idx != 0 || !entry.Phis.empty()) {
-            return false;
-        }
+        assert(function.Blocks.size() >= 2 && function.Blocks[0].Label.Idx == 0 && function.Blocks[0].Phis.empty());
         size_t size = 0;
         for (const auto& block : function.Blocks) {
             size += block.Instrs.size();
@@ -179,210 +97,172 @@ private:
         return size <= MaxInlineInstructions;
     }
 
-    // The arguments are the `arg`s right before the call; their types must be
-    // the parameter types, or an address for a struct passed by value.
-    bool CanInline(const TFunction& caller, const TBlock& block, size_t callIndex, const TFunction& callee) const {
-        const auto& types = Module_.Types;
-        const size_t argCount = callee.ArgLocals.size();
-        if (callIndex < argCount || (callIndex > argCount && block.Instrs[callIndex - argCount - 1].Op == "arg"_op)) {
-            return false;
-        }
-        for (size_t i = 0; i < argCount; ++i) {
-            const auto& arg = block.Instrs[callIndex - argCount + i];
-            if (arg.Op != "arg"_op) {
-                return false;
-            }
-            const int argType = OperandType(caller, Module_, arg.Operands[0]);
-            const int paramType = callee.LocalTypes[callee.ArgLocals[i].Idx];
-            if (paramType < 0) {
-                return false;
-            }
-            const bool structAddress = types.GetKind(paramType) == EKind::Struct && types.IsPointer(argType);
-            if (argType != paramType && !structAddress) {
-                return false;
-            }
-        }
-        const auto dest = block.Instrs[callIndex].Dest;
-        return dest.Idx < 0 || caller.GetType(dest) == callee.ReturnTypeId;
-    }
-
     void InlineInto(TFunction& caller) {
-        if (caller.IsCoroutine) {
+        const int labelCount = caller.Blocks.size();
+        assert(caller.NextLabelIdx == labelCount);
+        // The label of the block that took over the terminator of a split block.
+        std::vector<int> movedTo(labelCount, -1);
+        std::vector<TBlock> blocks = std::move(caller.Blocks);
+        caller.Blocks.clear();
+        for (auto& source : blocks) {
+            const int label = source.Label.Idx;
+            const std::vector<TInstr> instrs = std::move(source.Instrs);
+            source.Instrs.clear();
+            caller.Blocks.push_back(std::move(source));
+            // The copied body is final: the rest of the block goes on after it.
+            for (const auto& instr : instrs) {
+                caller.Blocks.back().Instrs.push_back(instr);
+                if (instr.Op != "call"_op || instr.Operands[0].Type != TOperand::EType::Imm) {
+                    continue;
+                }
+                auto it = Module_.SymIdToFuncIdx.find(instr.Operands[0].Imm.Value);
+                if (it == Module_.SymIdToFuncIdx.end()) {
+                    continue;
+                }
+                auto& state = State_[it->second];
+                if (state == EState::New) {
+                    Visit(it->second);
+                } else if (state == EState::Open) {
+                    state = EState::Recursive;
+                }
+                if (state == EState::Inlinable) {
+                    InlineCall(caller, it->second);
+                    movedTo[label] = caller.Blocks.back().Label.Idx;
+                }
+            }
+        }
+        if (caller.NextLabelIdx == labelCount) {
             return;
         }
-        for (size_t blockIndex = 0; blockIndex < caller.Blocks.size(); ++blockIndex) {
-            const auto& block = caller.Blocks[blockIndex];
-            for (size_t i = 0; i < block.Instrs.size(); ++i) {
-                const auto callee = CalleeIndex(block.Instrs[i]);
-                if (callee && Inlinable_[*callee] && CanInline(caller, block, i, Module_.Functions[*callee])) {
-                    // The copied body is final: continue with the rest of the split block.
-                    blockIndex = InlineCall(caller, blockIndex, i, *callee) - 1;
-                    break;
+        caller.CfgBuilt = false;
+        // Only phis of the caller's own blocks name split blocks as predecessors.
+        for (auto& block : caller.Blocks) {
+            if (block.Label.Idx >= labelCount) {
+                continue;
+            }
+            for (auto& phi : block.Phis) {
+                for (auto& operand : phi.Operands) {
+                    if (operand.Type == TOperand::EType::Label && movedTo[operand.Label.Idx] >= 0) {
+                        operand.Label.Idx = movedTo[operand.Label.Idx];
+                    }
                 }
             }
         }
     }
 
-    // Splits the block at the call: the head stores the arguments and jumps to the copied
-    // callee, every copied `ret` jumps to the tail. Returns the tail's block index.
-    size_t InlineCall(TFunction& caller, size_t blockIndex, size_t callIndex, int calleeIndex) {
+    // Replaces the call that ends the last block of the caller: the `arg`s become stores to
+    // the parameters, the entry block follows them, and the copied exit block is the new
+    // last block, where the caller goes on.
+    void InlineCall(TFunction& caller, int calleeIndex) {
         const auto& callee = Module_.Functions[calleeIndex];
-        // Earlier inlines into this caller left Succ/Pred stale; the rebuild is a no-op when current.
-        BuildCfg(caller);
-        TBlock block = std::move(caller.Blocks[blockIndex]);
-        const TInstr call = block.Instrs[callIndex];
-        const auto callDebugInfo = DebugInfoAt(block, callIndex);
-        const size_t argsBegin = callIndex - callee.ArgLocals.size();
-
+        // Debug info is collected at -O0 only, and the hosts run this pass above it.
+        assert(!Module_.DebugOptions.CollectMetadata());
+        const int head = caller.Blocks.size() - 1;
+        const int headLabel = caller.Blocks[head].Label.Idx;
+        const TInstr call = caller.Blocks[head].Instrs.back();
+        caller.Blocks[head].Instrs.pop_back();
+        const int argCount = callee.ArgLocals.size();
         const int localBase = caller.LocalTypes.size();
+        const int tmpBase = caller.NextTmpIdx;
+        assert((int)caller.TmpTypes.size() <= tmpBase && (int)callee.TmpTypes.size() <= callee.NextTmpIdx);
+        // The entry block joins the head, so the other labels shift down by one.
+        const int labelBase = caller.NextLabelIdx - 1;
+        const auto& exit = callee.Blocks.back();
+        const auto& ret = exit.Instrs.back();
+        assert(ret.Op == "ret"_op && (ret.OperandCount == 0 || ret.Operands[0].Type == TOperand::EType::Tmp));
+        // The returned tmp becomes the call's tmp; a struct comes back as its address.
+        const int returned = ret.OperandCount > 0 && call.Dest.Idx >= 0 ? ret.Operands[0].Tmp.Idx : -1;
+        assert(call.Dest.Idx < 0 || (returned >= 0 && caller.GetType(call.Dest) == callee.ReturnTypeId));
+
         caller.LocalTypes.insert(caller.LocalTypes.end(), callee.LocalTypes.begin(), callee.LocalTypes.end());
-        if (!callee.LocalDebugInfo.empty()) {
-            caller.LocalDebugInfo.resize(localBase);
-            caller.LocalDebugInfo.insert(
-                caller.LocalDebugInfo.end(),
-                callee.LocalDebugInfo.begin(),
-                callee.LocalDebugInfo.end());
+        caller.TmpTypes.resize(tmpBase + callee.NextTmpIdx, -1);
+        std::copy(callee.TmpTypes.begin(), callee.TmpTypes.end(), caller.TmpTypes.begin() + tmpBase);
+        caller.NextTmpIdx = tmpBase + callee.NextTmpIdx;
+        caller.NextLabelIdx += callee.Blocks.size() - 1;
+        if (returned >= 0) {
+            caller.SetType(call.Dest, callee.GetTmpType(returned));
         }
-        // Scope ids are module-wide, so the callee's scope chain joins the caller's as is.
-        // Debug points keep the callee's function: its enter/leave points make a frame.
-        if (caller.ScopeParents.size() < callee.ScopeParents.size()) {
-            caller.ScopeParents.resize(callee.ScopeParents.size(), -1);
+
+        auto& instrs = caller.Blocks[head].Instrs;
+        assert((int)instrs.size() >= argCount);
+        for (int i = 0; i < argCount; ++i) {
+            // The frontend emits the arguments right before the call, with the parameter
+            // types; a struct passed by value is its address.
+            auto& arg = instrs[instrs.size() - argCount + i];
+            assert(arg.Op == "arg"_op && callee.ArgLocals[i].Idx == i);
+            [[maybe_unused]] const int argType = OperandType(caller, Module_, arg.Operands[0]);
+            assert(argType == callee.LocalTypes[i]
+                || (Module_.Types.GetKind(callee.LocalTypes[i]) == EKind::Struct && Module_.Types.IsPointer(argType)));
+            arg = MakeInstr("stre"_op, {TLocal{localBase + i}, arg.Operands[0]});
         }
-        for (size_t i = 0; i < callee.ScopeParents.size(); ++i) {
-            if (caller.ScopeParents[i] < 0) {
-                caller.ScopeParents[i] = callee.ScopeParents[i];
+        for (int i = 0; i < (int)ToZero_[calleeIndex].size(); ++i) {
+            if (ToZero_[calleeIndex][i]) {
+                EmitZero(caller, caller.Blocks[head], TLocal{localBase + i}, callee.LocalTypes[i]);
             }
         }
-        const TLocal result{(int)caller.LocalTypes.size()};
-        if (call.Dest.Idx >= 0) {
-            caller.LocalTypes.push_back(callee.ReturnTypeId);
-        }
-        const int tmpBase = std::max<int>(caller.NextTmpIdx, caller.TmpTypes.size());
-        const int calleeTmps = std::max<int>(callee.NextTmpIdx, callee.TmpTypes.size());
-        caller.TmpTypes.resize(tmpBase + calleeTmps, -1);
-        std::copy(callee.TmpTypes.begin(), callee.TmpTypes.end(), caller.TmpTypes.begin() + tmpBase);
-        caller.NextTmpIdx = tmpBase + calleeTmps;
-        const int labelBase = caller.Blocks.size();
-        const TLabel tailLabel{labelBase + (int)callee.Blocks.size()};
 
+        auto tmp = [&](int idx) {
+            return idx < 0 ? idx : idx == returned ? call.Dest.Idx : idx + tmpBase;
+        };
         auto remap = [&](TOperand& operand) {
-            if (operand.Type == TOperand::EType::Tmp && operand.Tmp.Idx >= 0) {
-                operand.Tmp.Idx += tmpBase;
+            if (operand.Type == TOperand::EType::Tmp) {
+                operand.Tmp.Idx = tmp(operand.Tmp.Idx);
             } else if (operand.Type == TOperand::EType::Local) {
                 operand.Local.Idx += localBase;
             } else if (operand.Type == TOperand::EType::Label) {
-                operand.Label.Idx += labelBase;
+                operand.Label.Idx = operand.Label.Idx == 0 ? headLabel : operand.Label.Idx + labelBase;
             }
         };
-
-        TBlock head{.Label = block.Label, .Phis = std::move(block.Phis)};
-        for (size_t i = 0; i < argsBegin; ++i) {
-            AppendInstr(head, block.Instrs[i], DebugInfoAt(block, i));
-        }
-        for (size_t i = 0; i < callee.ArgLocals.size(); ++i) {
-            const TLocal param{localBase + callee.ArgLocals[i].Idx};
-            AppendInstr(head, MakeInstr("stre"_op, {param, block.Instrs[argsBegin + i].Operands[0]}), DebugInfoAt(block, argsBegin + i));
-        }
-        const auto& zeroed = ZeroedLocals_[calleeIndex];
-        for (size_t i = 0; i < zeroed.size(); ++i) {
-            if (zeroed[i]) {
-                EmitZero(caller, head, TLocal{localBase + (int)i}, callee.LocalTypes[i], callDebugInfo);
+        for (const auto& source : callee.Blocks) {
+            if (&source != &callee.Blocks[0]) {
+                caller.Blocks.push_back({.Label = TLabel{source.Label.Idx + labelBase}});
             }
-        }
-        AppendInstr(head, MakeInstr("jmp"_op, {TLabel{labelBase}}), callDebugInfo);
-        caller.Blocks[blockIndex] = std::move(head);
-
-        std::vector<TBlock> inserted;
-        for (const auto& calleeBlock : callee.Blocks) {
-            TBlock copy{.Label = TLabel{calleeBlock.Label.Idx + labelBase}};
-            for (auto phi : calleeBlock.Phis) {
-                if (phi.Dest.Idx >= 0) {
-                    phi.Dest.Idx += tmpBase;
-                }
+            auto& copy = caller.Blocks.back();
+            for (auto phi : source.Phis) {
+                phi.Dest.Idx = tmp(phi.Dest.Idx);
                 for (auto& operand : phi.Operands) {
                     remap(operand);
                 }
                 copy.Phis.push_back(std::move(phi));
             }
-            for (size_t i = 0; i < calleeBlock.Instrs.size(); ++i) {
-                auto instr = calleeBlock.Instrs[i];
-                for (int j = 0; j < instr.OperandCount; ++j) {
-                    remap(instr.Operands[j]);
-                }
-                const auto debugInfo = DebugInfoAt(calleeBlock, i);
+            for (auto instr : source.Instrs) {
                 if (instr.Op == "ret"_op) {
-                    if (call.Dest.Idx >= 0 && instr.OperandCount > 0) {
-                        AppendInstr(copy, MakeInstr("stre"_op, {result, instr.Operands[0]}), debugInfo);
-                    }
-                    AppendInstr(copy, MakeInstr("jmp"_op, {tailLabel}), debugInfo);
-                    continue;
+                    assert(&source == &exit);
+                    break;
                 }
-                if (instr.Dest.Idx >= 0) {
-                    instr.Dest.Idx += tmpBase;
+                instr.Dest.Idx = tmp(instr.Dest.Idx);
+                for (int i = 0; i < instr.OperandCount; ++i) {
+                    assert(instr.Operands[i].Type != TOperand::EType::Label || instr.Operands[i].Label.Idx != 0);
+                    remap(instr.Operands[i]);
                 }
-                AppendInstr(copy, instr, debugInfo);
-            }
-            inserted.push_back(std::move(copy));
-        }
-
-        TBlock tail{.Label = tailLabel};
-        if (call.Dest.Idx >= 0) {
-            AppendInstr(tail, MakeInstr("load"_op, {result}, call.Dest), callDebugInfo);
-        }
-        for (size_t i = callIndex + 1; i < block.Instrs.size(); ++i) {
-            AppendInstr(tail, block.Instrs[i], DebugInfoAt(block, i));
-        }
-        // The split block's successors are now reached from the tail.
-        inserted.push_back(std::move(tail));
-        const size_t tailIndex = blockIndex + inserted.size();
-        // Label2Idx is still valid before the copies go in.
-        for (auto label : block.Succ) {
-            for (auto& phi : caller.Blocks[caller.GetBlockIdx(label)].Phis) {
-                for (auto& operand : phi.Operands) {
-                    if (operand.Type == TOperand::EType::Label && operand.Label.Idx == block.Label.Idx) {
-                        operand.Label = tailLabel;
-                    }
-                }
+                copy.Instrs.push_back(instr);
             }
         }
-        caller.Blocks.insert(
-            caller.Blocks.begin() + blockIndex + 1,
-            std::make_move_iterator(inserted.begin()),
-            std::make_move_iterator(inserted.end()));
-        caller.NextLabelIdx = caller.Blocks.size();
-        caller.CfgBuilt = false;
-        return tailIndex;
     }
 
     // Zero values in the form the frontend emits them: an immediate, a pointer
     // moved from an integer, a struct copied from a zeroed stack slot.
-    void EmitZero(TFunction& caller, TBlock& block, TLocal local, int typeId, const TInstrDebugInfo& debugInfo) {
+    void EmitZero(TFunction& caller, TBlock& block, TLocal local, int typeId) {
         auto& types = Module_.Types;
         const int i64 = types.I(EKind::I64);
         if (types.GetKind(typeId) == EKind::Struct) {
             const TTmp zero{caller.NextTmpIdx++};
             caller.SetType(zero, types.Ptr(typeId));
-            AppendInstr(block, MakeInstr("salloc"_op, {TImm{types.SizeInBytes(typeId), i64}}, zero), debugInfo);
-            AppendInstr(block, MakeInstr("stre"_op, {local, zero}), debugInfo);
+            block.Instrs.push_back(MakeInstr("salloc"_op, {TImm{types.SizeInBytes(typeId), i64}}, zero));
+            block.Instrs.push_back(MakeInstr("stre"_op, {local, zero}));
         } else if (types.IsPointer(typeId)) {
             const TTmp zero{caller.NextTmpIdx++};
             caller.SetType(zero, typeId);
-            AppendInstr(block, MakeInstr("mov"_op, {TImm{0, i64}}, zero), debugInfo);
-            AppendInstr(block, MakeInstr("stre"_op, {local, zero}), debugInfo);
+            block.Instrs.push_back(MakeInstr("mov"_op, {TImm{0, i64}}, zero));
+            block.Instrs.push_back(MakeInstr("stre"_op, {local, zero}));
         } else {
-            AppendInstr(block, MakeInstr("stre"_op, {local, TImm{0, typeId}}), debugInfo);
+            block.Instrs.push_back(MakeInstr("stre"_op, {local, TImm{0, typeId}}));
         }
     }
 
     TModule& Module_;
-    int NextOrder_ = 0;
-    std::vector<int> Order_;
-    std::vector<int> Low_;
-    std::vector<int> Stack_;
-    std::vector<bool> OnStack_;
-    std::vector<bool> Recursive_;
-    std::vector<bool> Inlinable_;
-    std::vector<std::vector<bool>> ZeroedLocals_;
+    std::vector<EState> State_;
+    std::vector<std::vector<bool>> ToZero_;
 };
 
 } // namespace
