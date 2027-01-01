@@ -1204,10 +1204,9 @@ attribute is retained without guaranteeing inlining. It does not change the
 interpreter or turn an external declaration into an inline definition.
 Recursive calls cannot always be inlined. Native object caching can import
 reachable inline bodies and a bounded set of small helpers so callers can
-still optimize through them. A helper comes along if a loop calls it and it
-has no loop itself, as any other call is nothing beside the work. Marking a
-function `cacheable` is not a purity assertion or a promise that compilation
-will be skipped.
+still optimize through them. A helper comes along only if a loop calls it, as
+any other call is nothing beside the work. Marking a function `cacheable` is
+not a purity assertion or a promise that compilation will be skipped.
 
 An attribute that is not in this table is a compile error, so a misspelled
 one cannot vanish silently. Preconditions are not supported yet:

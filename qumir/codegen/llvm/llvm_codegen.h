@@ -48,7 +48,7 @@ std::vector<std::string> CollectCacheableSymbols(const NIR::TModule& module);
 
 // Reachable cacheable bodies suitable for importing into the definitions.
 // Explicit inline requests are included, and a bounded set of small helpers that
-// run once per turn of a loop.
+// a loop calls.
 std::unordered_set<std::string> CollectInlineDefinitions(
     const NIR::TModule& module,
     const std::unordered_set<std::string>& cacheable,

@@ -7,9 +7,7 @@
 #include <qumir/ir/wrap_arith.h>
 #include <qumir/align.h>
 
-#include <algorithm>
 #include <memory>
-#include <ranges>
 #include <set>
 #include <string>
 #include <iostream>
@@ -845,12 +843,6 @@ bool InLoop(const NIR::TFunction& function, size_t block) {
     return false;
 }
 
-bool HasLoop(const NIR::TFunction& function) {
-    return std::ranges::any_of(std::views::iota(0uz, function.Blocks.size()), [&](size_t block) {
-        return InLoop(function, block);
-    });
-}
-
 } // namespace
 
 std::unordered_set<std::string> CollectInlineDefinitions(
@@ -859,9 +851,9 @@ std::unordered_set<std::string> CollectInlineDefinitions(
     const std::unordered_set<std::string>& definitions)
 {
     // Importing a body lets LLVM inline it, but also makes every optimization
-    // pass visit it again. It pays for a body that a loop calls and that has no
-    // loop itself: any other call is nothing beside the work. Automatic imports
-    // are small and bounded; explicit inline requests are exempt from all this.
+    // pass visit it again. It pays for a body that a loop calls: any other call
+    // is nothing beside the work. Automatic imports are small and bounded;
+    // explicit inline requests are exempt from all this.
     constexpr size_t maxAutomaticFunctionInstructions = 256;
     size_t automaticBudget = 4096;
     std::unordered_map<int, const NIR::TFunction*> functions;
@@ -897,8 +889,7 @@ std::unordered_set<std::string> CollectInlineDefinitions(
                 if (
                     !fromLoop ||
                     instructions > maxAutomaticFunctionInstructions ||
-                    instructions > automaticBudget ||
-                    HasLoop(function)) {
+                    instructions > automaticBudget) {
                     continue;
                 }
                 automaticBudget -= instructions;

@@ -65,25 +65,25 @@ TEST(InlineImports, ReachableHotBodiesAndSmallHelpers) {
         (std::unordered_set<std::string>{"hot", "small"}));
 }
 
-// A call once per batch, or of a function with a loop of its own, gains nothing from inlining.
-TEST(InlineImports, OnlyHelpersThatRunOncePerTurnOfALoop) {
+// A call once per batch gains nothing from inlining.
+TEST(InlineImports, OnlyHelpersCalledInALoop) {
     NIR::TModule module;
     AddFunction(module, "kernel", 1, 1);
     AddFunction(module, "per_batch", 2, 2);
     AddFunction(module, "per_row", 3, 2);
-    AddFunction(module, "probe", 4, 2);
+    AddFunction(module, "per_row_too", 4, 2);
     AddFunction(module, "both", 5, 2);
     AddFunction(module, "explicit", 6, 2, true);
     Call(module, 0, 2, false);
     Call(module, 0, 3, true);
-    Call(module, 0, 4, true);
-    Call(module, 3, 3, true);
+    Call(module, 2, 4, false);
     Call(module, 0, 5, false);
     Call(module, 0, 5, true);
     Call(module, 0, 6, false);
-    const std::unordered_set<std::string> cacheable{"per_batch", "per_row", "probe", "both", "explicit"};
+    const std::unordered_set<std::string> cacheable{
+        "per_batch", "per_row", "per_row_too", "both", "explicit"};
     EXPECT_EQ(NCodeGen::CollectInlineDefinitions(module, cacheable, {"kernel"}),
-        (std::unordered_set<std::string>{"per_row", "both", "explicit"}));
+        (std::unordered_set<std::string>{"per_row", "per_row_too", "both", "explicit"}));
 }
 
 TEST(InlineImports, DependencyObjectHasItsOwnImportClosure) {
