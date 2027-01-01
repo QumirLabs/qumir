@@ -7,7 +7,10 @@
 #include <qumir/ir/wrap_arith.h>
 #include <qumir/align.h>
 
+#include <algorithm>
 #include <memory>
+#include <ranges>
+#include <set>
 #include <string>
 #include <iostream>
 #include <sstream>
@@ -818,6 +821,36 @@ std::unordered_map<uint64_t, llvm::Instruction::BinaryOps> fbinOpMap = {
     { "/"_op, llvm::Instruction::FDiv },
 };
 
+// Whether one call of the function can run the block more than once.
+bool InLoop(const NIR::TFunction& function, size_t block) {
+    std::vector<bool> seen(function.Blocks.size());
+    std::vector<size_t> pending{block};
+    while (!pending.empty()) {
+        const auto& jump = function.Blocks[pending.back()].Instrs.back();
+        pending.pop_back();
+        for (int i = 0; i < jump.OperandCount; ++i) {
+            if (jump.Operands[i].Type != NIR::TOperand::EType::Label) {
+                continue;
+            }
+            const size_t next = function.GetBlockIdx(jump.Operands[i].Label);
+            if (next == block) {
+                return true;
+            }
+            if (!seen[next]) {
+                seen[next] = true;
+                pending.push_back(next);
+            }
+        }
+    }
+    return false;
+}
+
+bool HasLoop(const NIR::TFunction& function) {
+    return std::ranges::any_of(std::views::iota(0uz, function.Blocks.size()), [&](size_t block) {
+        return InLoop(function, block);
+    });
+}
+
 } // namespace
 
 std::unordered_set<std::string> CollectInlineDefinitions(
@@ -826,27 +859,29 @@ std::unordered_set<std::string> CollectInlineDefinitions(
     const std::unordered_set<std::string>& definitions)
 {
     // Importing a body lets LLVM inline it, but also makes every optimization
-    // pass visit it again. Keep automatic imports small and bounded; explicit
-    // inline requests are exempt from the budget.
+    // pass visit it again. It pays for a body that a loop calls and that has no
+    // loop itself: any other call is nothing beside the work. Automatic imports
+    // are small and bounded; explicit inline requests are exempt from all this.
     constexpr size_t maxAutomaticFunctionInstructions = 256;
     size_t automaticBudget = 4096;
     std::unordered_map<int, const NIR::TFunction*> functions;
-    std::vector<int> pending;
+    // A function and whether a loop calls it.
+    std::vector<std::pair<int, bool>> pending;
     for (const auto& function : module.Functions) {
         if (function.Blocks.empty()) {
             continue;
         }
         functions[function.SymId] = &function;
         if (definitions.count(function.Name)) {
-            pending.push_back(function.SymId);
+            pending.emplace_back(function.SymId, false);
         }
     }
-    std::unordered_set<int> visited;
+    std::set<std::pair<int, bool>> visited;
     std::unordered_set<std::string> imports;
     for (size_t index = 0; index < pending.size(); ++index) {
-        const int symId = pending[index];
+        const auto [symId, fromLoop] = pending[index];
         auto found = functions.find(symId);
-        if (found == functions.end() || !visited.insert(symId).second) {
+        if (found == functions.end() || !visited.emplace(symId, fromLoop).second) {
             continue;
         }
         const auto& function = *found->second;
@@ -860,8 +895,10 @@ std::unordered_set<std::string> CollectInlineDefinitions(
             }
             if (!function.Inline) {
                 if (
+                    !fromLoop ||
                     instructions > maxAutomaticFunctionInstructions ||
-                    instructions > automaticBudget) {
+                    instructions > automaticBudget ||
+                    HasLoop(function)) {
                     continue;
                 }
                 automaticBudget -= instructions;
@@ -870,14 +907,15 @@ std::unordered_set<std::string> CollectInlineDefinitions(
         }
         // A large out-of-line callee stops this traversal. Its own cache miss
         // selects imports separately, starting at that object's definition.
-        for (const auto& block : function.Blocks) {
-            for (const auto& instruction : block.Instrs) {
+        for (size_t i = 0; i < function.Blocks.size(); ++i) {
+            const bool inLoop = fromLoop || InLoop(function, i);
+            for (const auto& instruction : function.Blocks[i].Instrs) {
                 if (
                     (instruction.Op == "call"_op || instruction.Op == "await"_op) &&
                     instruction.OperandCount >= 1 &&
                     instruction.Operands[0].Type == NIR::TOperand::EType::Imm)
                 {
-                    pending.push_back(static_cast<int>(instruction.Operands[0].Imm.Value));
+                    pending.emplace_back(static_cast<int>(instruction.Operands[0].Imm.Value), inLoop);
                 }
             }
         }
