@@ -907,10 +907,8 @@ TEST(CoreInline, TpdeRunsInlinedCalls) {
       (type Pair <struct (A i64) (B i64)>)
       (fun <main> ()
         (block
-          (var s i64)
-          (= s 0)
-          (var i i64)
-          (= i 0)
+          (var s = 0)
+          (var i = 0)
           (while (< i 6)
             (block
               (var p = (call swap (call make i (call clamp i 1 4))))
