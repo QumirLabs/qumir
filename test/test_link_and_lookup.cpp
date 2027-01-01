@@ -7,6 +7,7 @@
 #include <qumir/parser/core/parser.h>
 #include <qumir/runner/runner_llvm.h>
 
+#include <array>
 #include <cstdint>
 #include <sstream>
 #include <string>
@@ -79,6 +80,55 @@ TEST(LinkAndLookup, CallsThroughFnPtrAcrossObjects) {
         auto* run = reinterpret_cast<int64_t (*)()>(linked.Entries["run"]);
         EXPECT_EQ(run(), 41);
     }
+}
+
+// With AVX-512, LLVM 22 loses the mask of the negative values of this loop: see TMachineCodePasses.
+TEST(LinkAndLookup, NegatesWideIntegersByMask) {
+    const std::string source = R"(
+        (block
+          (fun absolute ((var out <ptr i128>) (var in <ptr i32>) (var count i64))
+            (block
+              (var i = (: 0 i64))
+              (while (< i count)
+                (block
+                  (var value = (index in i))
+                  (var wide = (* (cast value i128) (: 10000 i128)))
+                  (= out [i] (if (< value (: 0 i32)) (- wide) wide))
+                  (= i (+ i 1)))))))
+    )";
+    auto check = [](void* entry) {
+        ASSERT_NE(entry, nullptr);
+        std::array<int32_t, 32> in;
+        for (size_t i = 0; i < in.size(); ++i) {
+            in[i] = -1 - static_cast<int32_t>(i);
+        }
+        std::array<__int128, 32> out{};
+        reinterpret_cast<void (*)(__int128*, const int32_t*, int64_t)>(entry)(out.data(), in.data(), in.size());
+        for (size_t i = 0; i < in.size(); ++i) {
+            EXPECT_EQ(static_cast<int64_t>(out[i]), in[i] * int64_t{-10000});
+        }
+    };
+
+    std::string err;
+    NCodeGen::TLlvmRunner jit;
+    auto linked = jit.LinkAndLookup(
+        {}, {CompileObject(source, "absolute", 3)}, nullptr, /*nativeCode=*/true, {"absolute"}, &err);
+    EXPECT_EQ(err, "");
+    check(linked.Entries["absolute"]);
+
+    std::istringstream in(source);
+    NAst::NCore::TTokenStream tokens(in);
+    TLLVMRunner compiler({
+        .NativeCode = true,
+        .CoreInput = true,
+        .ResolveCoreInput = true,
+        .OptLevel = 3,
+    });
+    NAst::NCore::TParser parser(compiler.TypeFactory());
+    auto parsed = parser.Parse(tokens);
+    ASSERT_TRUE(parsed) << parsed.error().ToString();
+    check(compiler.CompileKernelAst(*parsed, "absolute", &err));
+    EXPECT_EQ(err, "");
 }
 
 int main(int argc, char** argv) {

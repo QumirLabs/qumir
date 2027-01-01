@@ -108,7 +108,7 @@ void TLLVMModuleArtifacts::Generate(std::ostream& os, bool generateAsm, bool gen
     }
     Module->setDataLayout(TM->createDataLayout());
 
-    llvm::legacy::PassManager pm;
+    TMachineCodePasses pm;
     llvm::SmallVector<char, 0> buf;
     llvm::raw_svector_ostream rso(buf);
 
