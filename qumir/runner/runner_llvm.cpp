@@ -581,7 +581,7 @@ TLLVMRunner::PrepareFusedKernelsCached(
     }
     // Dependency objects now inline selected callees; older objects remain
     // in a separate generation and cannot silently preserve call overhead.
-    fp.OptSettings += ";cache-inline-selective-v4";
+    fp.OptSettings += ";cache-inline-selective-v3";
     auto cache = NCodeGen::TSymbolObjectCache::Open(cacheDir, fp);
     if (!cache) {
         if (error) {

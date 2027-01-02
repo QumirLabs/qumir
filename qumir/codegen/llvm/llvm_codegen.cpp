@@ -8,6 +8,7 @@
 #include <qumir/align.h>
 
 #include <memory>
+#include <optional>
 #include <set>
 #include <string>
 #include <iostream>
@@ -865,7 +866,8 @@ std::unordered_set<std::string> CollectInlineDefinitions(
         }
         functions[function.SymId] = &function;
         if (definitions.count(function.Name)) {
-            pending.emplace_back(function.SymId, false);
+            // A library body compiled on its own may run for every row.
+            pending.emplace_back(function.SymId, cacheable.contains(function.Name));
         }
     }
     std::set<std::pair<int, bool>> visited;
@@ -899,14 +901,17 @@ std::unordered_set<std::string> CollectInlineDefinitions(
         // A large out-of-line callee stops this traversal. Its own cache miss
         // selects imports separately, starting at that object's definition.
         for (size_t i = 0; i < function.Blocks.size(); ++i) {
-            const bool inLoop = fromLoop || InLoop(function, i);
+            std::optional<bool> inLoop;
             for (const auto& instruction : function.Blocks[i].Instrs) {
                 if (
                     (instruction.Op == "call"_op || instruction.Op == "await"_op) &&
                     instruction.OperandCount >= 1 &&
                     instruction.Operands[0].Type == NIR::TOperand::EType::Imm)
                 {
-                    pending.emplace_back(static_cast<int>(instruction.Operands[0].Imm.Value), inLoop);
+                    if (!inLoop) {
+                        inLoop = fromLoop || InLoop(function, i);
+                    }
+                    pending.emplace_back(static_cast<int>(instruction.Operands[0].Imm.Value), *inLoop);
                 }
             }
         }

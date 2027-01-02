@@ -47,8 +47,8 @@ inline bool IsCacheableSymbol(std::string_view name) {
 std::vector<std::string> CollectCacheableSymbols(const NIR::TModule& module);
 
 // Reachable cacheable bodies suitable for importing into the definitions.
-// Explicit inline requests are included, and a bounded set of small helpers that
-// a loop calls.
+// Explicit inline requests are included, and a bounded set of small helpers: for
+// a cacheable definition all of them, for any other only those that a loop calls.
 std::unordered_set<std::string> CollectInlineDefinitions(
     const NIR::TModule& module,
     const std::unordered_set<std::string>& cacheable,

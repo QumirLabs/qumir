@@ -5,6 +5,8 @@
 
 #include <string>
 #include <unordered_set>
+#include <utility>
+#include <vector>
 
 using namespace NQumir;
 using namespace NQumir::NIR::NLiterals;
@@ -28,21 +30,32 @@ void AddFunction(
     module.Functions.push_back(std::move(function));
 }
 
-// Adds a block with the call; a block that jumps back to itself is a loop.
+void AddBlock(NIR::TFunction& function, std::vector<NIR::TInstr> instructions) {
+    const NIR::TLabel label{static_cast<int32_t>(function.Blocks.size())};
+    function.Label2Idx.push_back(label.Idx);
+    function.Blocks.push_back({.Label = label, .Instrs = std::move(instructions)});
+}
+
+NIR::TInstr Jump(size_t block) {
+    NIR::TInstr jump{.Op = "jmp"_op};
+    jump.OperandCount = 1;
+    jump.Operands[0] = NIR::TLabel{static_cast<int32_t>(block)};
+    return jump;
+}
+
+// Adds a block with the call; a loop is this block and one that jumps back to it.
 void Call(NIR::TModule& module, size_t caller, int callee, bool inLoop) {
-    auto& blocks = module.Functions[caller].Blocks;
-    const NIR::TLabel label{static_cast<int32_t>(blocks.size())};
-    module.Functions[caller].Label2Idx.push_back(label.Idx);
+    auto& function = module.Functions[caller];
     NIR::TInstr call{.Op = "call"_op};
     call.OperandCount = 1;
     call.Operands[0] = NIR::TImm{callee};
-    blocks.push_back({.Label = label, .Instrs = {call}});
-    if (inLoop) {
-        NIR::TInstr jump{.Op = "jmp"_op};
-        jump.OperandCount = 1;
-        jump.Operands[0] = label;
-        blocks.back().Instrs.push_back(jump);
+    if (!inLoop) {
+        AddBlock(function, {call});
+        return;
     }
+    const size_t body = function.Blocks.size();
+    AddBlock(function, {call, Jump(body + 1)});
+    AddBlock(function, {Jump(body)});
 }
 
 } // namespace
@@ -91,9 +104,11 @@ TEST(InlineImports, DependencyObjectHasItsOwnImportClosure) {
     AddFunction(module, "cold", 1, 512);
     AddFunction(module, "leaf", 2, 2, true);
     AddFunction(module, "unrelated", 3, 2, true);
+    AddFunction(module, "helper", 4, 2);
     Call(module, 0, 2, false);
-    EXPECT_EQ(NCodeGen::CollectInlineDefinitions(module, {"cold", "leaf", "unrelated"}, {"cold"}),
-        (std::unordered_set<std::string>{"leaf"}));
+    Call(module, 0, 4, false);
+    EXPECT_EQ(NCodeGen::CollectInlineDefinitions(module, {"cold", "leaf", "unrelated", "helper"}, {"cold"}),
+        (std::unordered_set<std::string>{"leaf", "helper"}));
 }
 
 TEST(InlineImports, RecursiveHelpersTerminateTraversal) {
