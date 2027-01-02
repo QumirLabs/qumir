@@ -197,7 +197,7 @@ struct TCompilerX64
             cb.add_arg(std::move(dst), tpde::CCAssignment{});
             cb.add_arg(std::move(src), tpde::CCAssignment{});
             cb.add_arg(ValuePart(u64(size), 8, TConfig::GP_BANK), tpde::CCAssignment{});
-            cb.call(MemcpySym);
+            cb.call(LibSym("memcpy"));
             return;
         }
         AsmReg d = dst.cur_reg_or_load();
@@ -225,7 +225,7 @@ struct TCompilerX64
             cb.add_arg(std::move(addr), tpde::CCAssignment{});
             cb.add_arg(ValuePart(u64(0), 4, TConfig::GP_BANK), tpde::CCAssignment{});
             cb.add_arg(ValuePart(u64(size), 8, TConfig::GP_BANK), tpde::CCAssignment{});
-            cb.call(MemsetSym);
+            cb.call(LibSym("memset"));
             return;
         }
         u32 pos = 0;

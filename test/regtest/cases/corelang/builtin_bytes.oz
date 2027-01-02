@@ -1,6 +1,12 @@
 (block
+  (type pair <struct (a i64) (b i64)>)
   (fun <main> ()
     (block
+      ; The compiler's own memcpy of a struct comes before the calls of the imported memcpy.
+      (var pairs <array pair 1> [0 1])
+      (= pairs [1] (: (struct ((a 3) (b 4))) pair))
+      (output (field (index pairs 1) a) " " (field (index pairs 1) b) "\n")
+
       (var src <ptr u8>)
       (= src (cast (call array_create (: 8 i64)) <ptr u8>))
       (var dst <ptr u8>)
